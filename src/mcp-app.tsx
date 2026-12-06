@@ -1,10 +1,18 @@
-import { StrictMode, useState, type CSSProperties } from "react";
+import { StrictMode, useState, type CSSProperties, type MouseEvent as ReactMouseEvent, type ReactNode } from "react";
 import { createRoot } from "react-dom/client";
 import { useApp } from "@modelcontextprotocol/ext-apps/react";
 
 interface StudyContext {
   id: string;
   text: string;
+}
+
+interface CardSelection {
+  id: string;
+  contextId: string;
+  text: string;
+  start: number;
+  end: number;
 }
 
 type HighlightMode = "translate" | "card";
@@ -22,9 +30,40 @@ function getModeButtonStyle(isActive: boolean): CSSProperties {
   };
 }
 
+function renderHighlightedText(text: string, selections: CardSelection[]): ReactNode[] {
+  const orderedSelections = [...selections].sort((first, second) => first.start - second.start);
+
+  const parts: ReactNode[] = [];
+  let cursor = 0;
+
+  for (const selection of orderedSelections) {
+    parts.push(text.slice(cursor, selection.start));
+
+    parts.push(
+      <mark
+        key={selection.id}
+        style={{
+          backgroundColor: "#fde68a",
+          borderRadius: "4px",
+          padding: "0 2px",
+        }}
+      >
+        {text.slice(selection.start, selection.end)}
+      </mark>,
+    );
+
+    cursor = selection.end;
+  }
+
+  parts.push(text.slice(cursor));
+
+  return parts;
+}
+
 function StudyWorkspace() {
   const [contexts, setContexts] = useState<StudyContext[]>([]);
   const [highlightMode, setHighlightMode] = useState<HighlightMode>("translate");
+  const [cardSelections, setCardSelections] = useState<CardSelection[]>([]);
 
   const { app, error } = useApp({
     appInfo: {
@@ -42,6 +81,66 @@ function StudyWorkspace() {
       createdApp.onerror = console.error;
     },
   });
+
+  function handleContextMouseUp(context: StudyContext, event: ReactMouseEvent<HTMLParagraphElement>) {
+    if (highlightMode !== "card") {
+      return;
+    }
+
+    const browserSelection = window.getSelection();
+
+    if (!browserSelection || browserSelection.rangeCount === 0 || browserSelection.isCollapsed) {
+      return;
+    }
+
+    const range = browserSelection.getRangeAt(0);
+    const paragraph = event.currentTarget;
+
+    if (!paragraph.contains(range.commonAncestorContainer)) {
+      return;
+    }
+
+    const rawText = range.toString();
+    const selectedText = rawText.trim();
+
+    if (!selectedText) {
+      return;
+    }
+
+    const prefixRange = range.cloneRange();
+    prefixRange.selectNodeContents(paragraph);
+    prefixRange.setEnd(range.startContainer, range.startOffset);
+
+    const leadingWhitespace = rawText.length - rawText.trimStart().length;
+    const start = prefixRange.toString().length + leadingWhitespace;
+    const end = start + selectedText.length;
+    const id = `${context.id}:${start}:${end}`;
+
+    setCardSelections((currentSelections) => {
+      const alreadyExists = currentSelections.some((selection) => selection.id === id);
+
+      const overlapsExistingSelection = currentSelections.some(
+        (selection) => selection.contextId === context.id && start < selection.end && end > selection.start,
+      );
+
+      if (alreadyExists || overlapsExistingSelection) {
+        return currentSelections;
+      }
+
+      return [
+        ...currentSelections,
+        {
+          id,
+          contextId: context.id,
+          text: selectedText,
+          start,
+          end,
+        },
+      ];
+    });
+
+    browserSelection.removeAllRanges();
+  }
 
   if (error) {
     return <p>Could not connect to the MCP host: {error.message}</p>;
@@ -108,7 +207,12 @@ function StudyWorkspace() {
                 padding: "16px",
               }}
             >
-              <p style={{ margin: 0 }}>{context.text}</p>
+              <p style={{ margin: 0 }} onMouseUp={(event) => handleContextMouseUp(context, event)}>
+                {renderHighlightedText(
+                  context.text,
+                  cardSelections.filter((selection) => selection.contextId === context.id),
+                )}
+              </p>
             </article>
           ))}
         </section>
