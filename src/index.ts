@@ -1,6 +1,13 @@
 import { McpServer } from "@modelcontextprotocol/server";
 import { serveStdio } from "@modelcontextprotocol/server/stdio";
 import * as z from "zod/v4";
+import { registerAppResource, registerAppTool, RESOURCE_MIME_TYPE } from "@modelcontextprotocol/ext-apps/server";
+import { readFile } from "node:fs/promises";
+import { dirname, join } from "node:path";
+import { fileURLToPath } from "node:url";
+
+const distDirectory = dirname(fileURLToPath(import.meta.url));
+const workspaceResourceUri = "ui://french-study/mcp-app.html";
 
 const contextSchema = z.object({
   id: z.string().min(1),
@@ -12,6 +19,28 @@ function createServer(): McpServer {
     name: "french-study-mcp",
     version: "0.1.0",
   });
+
+  registerAppResource(
+    server,
+    workspaceResourceUri,
+    workspaceResourceUri,
+    {
+      mimeType: RESOURCE_MIME_TYPE,
+    },
+    async () => {
+      const html = await readFile(join(distDirectory, "mcp-app.html"), "utf8");
+
+      return {
+        contents: [
+          {
+            uri: workspaceResourceUri,
+            mimeType: RESOURCE_MIME_TYPE,
+            text: html,
+          },
+        ],
+      };
+    },
+  );
 
   server.registerTool(
     "ping",
@@ -30,7 +59,8 @@ function createServer(): McpServer {
     }),
   );
 
-  server.registerTool(
+  registerAppTool(
+    server,
     "open_study_workspace",
     {
       title: "Open French Study Workspace",
@@ -41,6 +71,11 @@ function createServer(): McpServer {
       outputSchema: z.object({
         contexts: z.array(contextSchema),
       }),
+      _meta: {
+        ui: {
+          resourceUri: workspaceResourceUri,
+        },
+      },
     },
     async ({ contexts }) => ({
       content: [
