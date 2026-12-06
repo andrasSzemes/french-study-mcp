@@ -1,6 +1,6 @@
 import { StrictMode, useRef, useState, type MouseEvent as ReactMouseEvent, type ReactNode } from "react";
 import { createRoot } from "react-dom/client";
-import { useApp } from "@modelcontextprotocol/ext-apps/react";
+import { useApp, useHostStyles } from "@modelcontextprotocol/ext-apps/react";
 import * as Styled from "./mcp-app.styles.js";
 import type {
   CardSelection,
@@ -145,6 +145,8 @@ function StudyWorkspace() {
       createdApp.onerror = console.error;
     },
   });
+
+  useHostStyles(app, app?.getHostContext());
 
   function handleContextMouseUp(context: StudyContext, event: ReactMouseEvent<HTMLParagraphElement>) {
     const textSelection = readTextSelection(event.currentTarget);
@@ -341,7 +343,7 @@ function StudyWorkspace() {
 
   return (
     <Styled.Workspace>
-      <h1>French Study Workspace</h1>
+      <Styled.WorkspaceTitle>French Study Workspace</Styled.WorkspaceTitle>
 
       <Styled.ModeSelector role="group" aria-label="Highlight mode">
         <Styled.ModeButton
@@ -364,7 +366,7 @@ function StudyWorkspace() {
       </Styled.ModeSelector>
 
       {contexts.length === 0 ? (
-        <p>Waiting for French contexts…</p>
+        <Styled.EmptyState>Waiting for French contexts…</Styled.EmptyState>
       ) : (
         <Styled.ContextList aria-label="French study contexts">
           {contexts.map((context) => (
@@ -430,6 +432,7 @@ if (!rootElement) {
 
 createRoot(rootElement).render(
   <StrictMode>
+    <Styled.GlobalStyle />
     <StudyWorkspace />
   </StrictMode>,
 );
