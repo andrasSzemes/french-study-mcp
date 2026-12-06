@@ -6,10 +6,20 @@ import type {
   CardSelection,
   HighlightMode,
   StudyContext,
-  StudyToolResult,
   TextSelection,
   TranslationExplanation,
+  TranslationLookupResult,
+  WorkspaceToolResult,
 } from "./mcp-app.types.js";
+
+const translationPollIntervalMs = 500;
+const translationPollAttempts = 60;
+
+function wait(milliseconds: number) {
+  return new Promise<void>((resolve) => {
+    window.setTimeout(resolve, milliseconds);
+  });
+}
 
 function readTextSelection(
   paragraph: HTMLParagraphElement,
@@ -114,24 +124,10 @@ function StudyWorkspace() {
     onAppCreated: (createdApp) => {
       createdApp.ontoolresult = async (result) => {
         const structuredContent = result.structuredContent as
-          | StudyToolResult
+          | WorkspaceToolResult
           | undefined;
 
-        if (!structuredContent) {
-          return;
-        }
-
-        if (structuredContent.type === "translation") {
-          if (
-            activeTranslationRequestId.current &&
-            activeTranslationRequestId.current !== structuredContent.requestId
-          ) {
-            return;
-          }
-
-          activeTranslationRequestId.current = structuredContent.requestId;
-          setContexts(structuredContent.contexts);
-          setTranslationExplanation(structuredContent.translation);
+        if (!structuredContent || structuredContent.type !== "workspace") {
           return;
         }
 
@@ -226,7 +222,7 @@ function StudyWorkspace() {
       const message = [
         "Explain the selected French expression in the learner's language as it is used in the supplied context.",
         "Use one or two short sentences and mention grammar only when it helps understanding.",
-        "Do not reply with the explanation as ordinary chat prose. Call the French Study MCP show_translation tool exactly once with the requestId and contexts unchanged, and place the generated explanation in translation.explanation.",
+        "Do not reply with the explanation as ordinary chat prose. Call the French Study MCP show_translation tool exactly once with the requestId unchanged, and place the generated explanation in translation.explanation.",
         JSON.stringify(
           {
             requestId,
@@ -253,6 +249,8 @@ function StudyWorkspace() {
       if (result.isError) {
         throw new Error("The chat did not accept the translation request.");
       }
+
+      await waitForTranslation(requestId);
     } catch (caughtError) {
       setTranslationExplanation((currentExplanation) =>
         currentExplanation?.id === requestId
@@ -267,6 +265,42 @@ function StudyWorkspace() {
           : currentExplanation,
       );
     }
+  }
+
+  async function waitForTranslation(requestId: string) {
+    if (!app) {
+      return;
+    }
+
+    for (let attempt = 0; attempt < translationPollAttempts; attempt += 1) {
+      if (activeTranslationRequestId.current !== requestId) {
+        return;
+      }
+
+      const result = await app.callServerTool({
+        name: "get_translation",
+        arguments: { requestId },
+      });
+
+      if (result.isError) {
+        throw new Error("The translation result could not be retrieved.");
+      }
+
+      const structuredContent = result.structuredContent as
+        | TranslationLookupResult
+        | undefined;
+
+      if (structuredContent?.status === "ready") {
+        if (activeTranslationRequestId.current === requestId) {
+          setTranslationExplanation(structuredContent.translation);
+        }
+        return;
+      }
+
+      await wait(translationPollIntervalMs);
+    }
+
+    throw new Error("The translation request timed out. Please try again.");
   }
 
   function removeCardSelection(selectionId: string) {

@@ -22,7 +22,26 @@ const translationSchema = z.object({
   explanation: z.string().min(1),
 });
 
+type StoredTranslation = {
+  createdAt: number;
+  translation: z.infer<typeof translationSchema>;
+};
+
+const translationLifetimeMs = 5 * 60 * 1000;
+
 function createServer(): McpServer {
+  const translationResults = new Map<string, StoredTranslation>();
+
+  function removeExpiredTranslations() {
+    const expirationTime = Date.now() - translationLifetimeMs;
+
+    for (const [requestId, result] of translationResults) {
+      if (result.createdAt < expirationTime) {
+        translationResults.delete(requestId);
+      }
+    }
+  }
+
   const server = new McpServer({
     name: "french-study-mcp",
     version: "0.1.0",
@@ -100,51 +119,95 @@ function createServer(): McpServer {
     }),
   );
 
-  registerAppTool(
-    server,
+  server.registerTool(
     "show_translation",
     {
       title: "Show French Translation",
       description:
-        "Return a generated explanation for a selected French expression to the French Study Workspace. Call this tool after the workspace sends a translation request to the chat.",
+        "Submit a generated explanation for a selected French expression. Call this tool exactly once after the French Study Workspace sends a translation request to the chat.",
       inputSchema: z.object({
         requestId: z.string().min(1),
-        contexts: z.array(contextSchema).min(1),
         translation: translationSchema,
       }),
       outputSchema: z.object({
-        type: z.literal("translation"),
-        requestId: z.string().min(1),
-        contexts: z.array(contextSchema),
-        translation: translationSchema.extend({
-          id: z.string().min(1),
-          status: z.literal("ready"),
-        }),
+        accepted: z.literal(true),
       }),
+    },
+    async ({ requestId, translation }) => {
+      removeExpiredTranslations();
+      translationResults.set(requestId, {
+        createdAt: Date.now(),
+        translation,
+      });
+
+      return {
+        content: [
+          {
+            type: "text",
+            text: `Stored an explanation for "${translation.text}".`,
+          },
+        ],
+        structuredContent: {
+          accepted: true as const,
+        },
+      };
+    },
+  );
+
+  server.registerTool(
+    "get_translation",
+    {
+      title: "Get French Translation",
+      description:
+        "Retrieve a generated French explanation by request ID for the workspace UI.",
+      inputSchema: z.object({
+        requestId: z.string().min(1),
+      }),
+      outputSchema: z.discriminatedUnion("status", [
+        z.object({
+          status: z.literal("pending"),
+        }),
+        z.object({
+          status: z.literal("ready"),
+          translation: translationSchema.extend({
+            id: z.string().min(1),
+            status: z.literal("ready"),
+          }),
+        }),
+      ]),
       _meta: {
         ui: {
-          resourceUri: workspaceResourceUri,
+          visibility: ["app"],
         },
       },
     },
-    async ({ requestId, contexts, translation }) => ({
-      content: [
-        {
-          type: "text",
-          text: `Prepared an explanation for "${translation.text}".`,
-        },
-      ],
-      structuredContent: {
-        type: "translation" as const,
-        requestId,
-        contexts,
-        translation: {
-          ...translation,
-          id: requestId,
+    async ({ requestId }) => {
+      removeExpiredTranslations();
+      const result = translationResults.get(requestId);
+
+      if (!result) {
+        return {
+          content: [{ type: "text", text: "Translation is still pending." }],
+          structuredContent: {
+            status: "pending" as const,
+          },
+        };
+      }
+
+      translationResults.delete(requestId);
+
+      return {
+        content: [{ type: "text", text: "Translation is ready." }],
+        structuredContent: {
           status: "ready" as const,
+          translation: {
+            ...result.translation,
+            id: requestId,
+            status: "ready" as const,
+          },
         },
-      },
-    }),
+      };
+    },
   );
 
   return server;

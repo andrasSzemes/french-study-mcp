@@ -28,13 +28,13 @@ export interface WorkspaceToolResult {
   contexts: StudyContext[];
 }
 
-export interface TranslationToolResult {
-  type: "translation";
-  requestId: string;
-  contexts: StudyContext[];
-  translation: TranslationExplanation;
-}
-
-export type StudyToolResult = WorkspaceToolResult | TranslationToolResult;
+export type TranslationLookupResult =
+  | {
+      status: "pending";
+    }
+  | {
+      status: "ready";
+      translation: TranslationExplanation;
+    };
 
 export type HighlightMode = "translate" | "card";
