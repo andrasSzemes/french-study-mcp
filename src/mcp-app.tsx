@@ -1,4 +1,4 @@
-import { StrictMode, useState } from "react";
+import { StrictMode, useState, type CSSProperties } from "react";
 import { createRoot } from "react-dom/client";
 import { useApp } from "@modelcontextprotocol/ext-apps/react";
 
@@ -7,8 +7,24 @@ interface StudyContext {
   text: string;
 }
 
+type HighlightMode = "translate" | "card";
+
+function getModeButtonStyle(isActive: boolean): CSSProperties {
+  return {
+    padding: "8px 14px",
+    border: "1px solid",
+    borderColor: isActive ? "#2563eb" : "#d1d5db",
+    borderRadius: "8px",
+    backgroundColor: isActive ? "#2563eb" : "#ffffff",
+    color: isActive ? "#ffffff" : "#111827",
+    fontWeight: 600,
+    cursor: "pointer",
+  };
+}
+
 function StudyWorkspace() {
   const [contexts, setContexts] = useState<StudyContext[]>([]);
+  const [highlightMode, setHighlightMode] = useState<HighlightMode>("translate");
 
   const { app, error } = useApp({
     appInfo: {
@@ -43,6 +59,35 @@ function StudyWorkspace() {
       }}
     >
       <h1>French Study Workspace</h1>
+
+      <div
+        role="group"
+        aria-label="Highlight mode"
+        style={{
+          display: "flex",
+          gap: "8px",
+          marginBottom: "20px",
+        }}
+      >
+        <button
+          type="button"
+          aria-pressed={highlightMode === "translate"}
+          onClick={() => setHighlightMode("translate")}
+          style={getModeButtonStyle(highlightMode === "translate")}
+        >
+          Translate
+        </button>
+
+        <button
+          type="button"
+          aria-pressed={highlightMode === "card"}
+          onClick={() => setHighlightMode("card")}
+          style={getModeButtonStyle(highlightMode === "card")}
+        >
+          Card creation
+        </button>
+      </div>
+
       {contexts.length === 0 ? (
         <p>Waiting for French contexts…</p>
       ) : (
