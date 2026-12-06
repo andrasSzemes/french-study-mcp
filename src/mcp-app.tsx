@@ -1,4 +1,4 @@
-import { StrictMode, useState, type MouseEvent as ReactMouseEvent, type ReactNode } from "react";
+import { StrictMode, useRef, useState, type MouseEvent as ReactMouseEvent, type ReactNode } from "react";
 import { createRoot } from "react-dom/client";
 import { useApp } from "@modelcontextprotocol/ext-apps/react";
 import {
@@ -8,6 +8,10 @@ import {
   Highlight,
   ModeButton,
   ModeSelector,
+  SelectionCount,
+  SubmissionError,
+  SubmissionPanel,
+  SubmitButton,
   Workspace,
 } from "./mcp-app.styles.js";
 
@@ -70,6 +74,10 @@ function StudyWorkspace() {
   const [contexts, setContexts] = useState<StudyContext[]>([]);
   const [highlightMode, setHighlightMode] = useState<HighlightMode>("translate");
   const [cardSelections, setCardSelections] = useState<CardSelection[]>([]);
+  const [isSubmitting, setIsSubmitting] = useState(false);
+  const [submissionError, setSubmissionError] = useState<string | null>(null);
+  const workspaceId = useRef(crypto.randomUUID());
+  const batchSequence = useRef(1);
 
   const { app, error } = useApp({
     appInfo: {
@@ -82,6 +90,8 @@ function StudyWorkspace() {
         const structuredContent = result.structuredContent as { contexts?: StudyContext[] } | undefined;
 
         setContexts(structuredContent?.contexts ?? []);
+        setCardSelections([]);
+        setSubmissionError(null);
       };
 
       createdApp.onerror = console.error;
@@ -154,6 +164,62 @@ function StudyWorkspace() {
     );
   }
 
+  async function submitCardSelections() {
+    if (!app || cardSelections.length === 0 || isSubmitting) {
+      return;
+    }
+
+    setIsSubmitting(true);
+    setSubmissionError(null);
+
+    const batchId = `${workspaceId.current}:${batchSequence.current}`;
+    const selectedContexts = contexts
+      .map((context) => ({
+        id: context.id,
+        text: context.text,
+        selections: cardSelections
+          .filter((selection) => selection.contextId === context.id)
+          .map(({ text, start, end }) => ({ text, start, end })),
+      }))
+      .filter((context) => context.selections.length > 0);
+
+    const message = [
+      "Create a separate study card from every highlighted selection in this French study batch.",
+      "Keep each full context with its selections. Treat the batchId as an idempotency key and do not create duplicates if the same batch is received again.",
+      JSON.stringify(
+        {
+          batchId,
+          contexts: selectedContexts,
+        },
+        null,
+        2,
+      ),
+    ].join("\n\n");
+
+    try {
+      const result = await app.sendMessage({
+        role: "user",
+        content: [{ type: "text", text: message }],
+      });
+
+      if (result.isError) {
+        throw new Error("The chat did not accept the card batch.");
+      }
+
+      batchSequence.current += 1;
+      setCardSelections([]);
+      setContexts([]);
+    } catch (caughtError) {
+      setSubmissionError(
+        caughtError instanceof Error
+          ? caughtError.message
+          : "The card batch could not be sent. Please try again.",
+      );
+    } finally {
+      setIsSubmitting(false);
+    }
+  }
+
   if (error) {
     return <p>Could not connect to the MCP host: {error.message}</p>;
   }
@@ -203,6 +269,29 @@ function StudyWorkspace() {
           ))}
         </ContextList>
       )}
+
+      {highlightMode === "card" && contexts.length > 0 ? (
+        <SubmissionPanel>
+          <SelectionCount>
+            {cardSelections.length} highlighted selection
+            {cardSelections.length === 1 ? "" : "s"}
+          </SelectionCount>
+
+          <SubmitButton
+            type="button"
+            disabled={cardSelections.length === 0 || isSubmitting}
+            onClick={() => void submitCardSelections()}
+          >
+            {isSubmitting
+              ? "Sending card batch…"
+              : "Create cards based on the highlighted contexts"}
+          </SubmitButton>
+
+          {submissionError ? (
+            <SubmissionError role="alert">{submissionError}</SubmissionError>
+          ) : null}
+        </SubmissionPanel>
+      ) : null}
     </Workspace>
   );
 }

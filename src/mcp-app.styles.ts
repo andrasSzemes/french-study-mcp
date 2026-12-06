@@ -62,3 +62,48 @@ export const Highlight = styled.mark`
     outline: none;
   }
 `;
+
+export const SubmissionPanel = styled.div`
+  display: grid;
+  gap: 10px;
+  margin-top: 20px;
+`;
+
+export const SelectionCount = styled.p`
+  margin: 0;
+  color: #4b5563;
+  font-size: 0.9rem;
+`;
+
+export const SubmitButton = styled.button`
+  justify-self: start;
+  padding: 10px 16px;
+  border: 1px solid #2563eb;
+  border-radius: 8px;
+  background-color: #2563eb;
+  color: #ffffff;
+  font: inherit;
+  font-weight: 600;
+  cursor: pointer;
+
+  &:hover:not(:disabled) {
+    background-color: #1d4ed8;
+  }
+
+  &:focus-visible {
+    outline: 2px solid #60a5fa;
+    outline-offset: 2px;
+  }
+
+  &:disabled {
+    border-color: #9ca3af;
+    background-color: #9ca3af;
+    cursor: not-allowed;
+  }
+`;
+
+export const SubmissionError = styled.p`
+  margin: 0;
+  color: #b91c1c;
+  font-size: 0.9rem;
+`;
