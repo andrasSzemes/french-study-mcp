@@ -47,3 +47,54 @@ The MCP server does not generate language, manage learning progress, or integrat
 - Translation requests are handled individually, while card-creation highlights are submitted together as one deliberate batch.
 - The UI clears a card batch only after a successful handoff and identifies submissions so repeated clicks do not create duplicate work.
 - The current goal is deliberately narrow: display an interactive React app beside the chat and let it exchange structured data with the conversation.
+
+## Local development
+
+Install the dependencies and build the server:
+
+```bash
+npm install
+npm run build
+```
+
+### Test the server with MCP Inspector
+
+Start MCP Inspector from the repository root and let it launch the compiled server:
+
+```bash
+npx @modelcontextprotocol/inspector node dist/index.js
+```
+
+The command prints a local URL similar to `http://127.0.0.1:6274/?MCP_INSPECTOR_API_TOKEN=...`. Open the URL printed for the current run; its token is temporary and should not be copied into documentation or committed to Git. In Inspector, the `ping` tool can be used to verify that the server starts and responds correctly.
+
+### Register the local plugin with Codex
+
+The repository includes `plugin.json`, `mcp.json`, and a local marketplace definition under `.agents/plugins/marketplace.json`. Register that marketplace with Codex using the absolute path to your checkout:
+
+```bash
+codex plugin marketplace add /absolute/path/to/french-study-mcp --json
+```
+
+This registration is required only once for a given checkout on a machine. For this checkout, the command is:
+
+```bash
+codex plugin marketplace add /path/french-study-mcp --json
+```
+
+If macOS reports `command not found: codex`, use the CLI bundled with the ChatGPT desktop app:
+
+```bash
+/Applications/ChatGPT.app/Contents/Resources/codex-cli/CodexCLI.app/Contents/MacOS/codex plugin marketplace add /path/french-study-mcp --json
+```
+
+Registering the marketplace makes the plugin discoverable but does not install or start its MCP server. Install the plugin separately:
+
+```bash
+codex plugin add french-study@french-study-local --json
+```
+
+If necessary, replace `codex` with the same bundled macOS CLI path shown above. A successful installation creates a cached copy under `~/.codex/plugins/cache/french-study-local/french-study/`.
+
+Finally, quit the ChatGPT desktop app completely and reopen it so the plugin and its MCP tools are loaded. An existing chat may pick up the newly installed tools after the restart, so starting a new conversation is not always necessary.
+
+When the server source changes, run `npm run build` and restart the desktop app. The marketplace does not need to be registered again.

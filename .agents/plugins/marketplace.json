@@ -1,0 +1,20 @@
+{
+  "name": "french-study-local",
+  "interface": {
+    "displayName": "French Study Local"
+  },
+  "plugins": [
+    {
+      "name": "french-study",
+      "source": {
+        "source": "local",
+        "path": "./"
+      },
+      "policy": {
+        "installation": "AVAILABLE",
+        "authentication": "ON_INSTALL"
+      },
+      "category": "Productivity"
+    }
+  ]
+}

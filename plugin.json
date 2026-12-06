@@ -1,0 +1,13 @@
+{
+  "$schema": "https://agent-plugins.org/schemas/1.0.0/plugin.schema.json",
+  "name": "french-study",
+  "version": "0.1.0",
+  "description": "An interactive French vocabulary workspace for translation and card-creation highlights.",
+  "repository": "https://github.com/andrasSzemes/french-study-mcp",
+  "license": "ISC",
+  "keywords": [
+    "french",
+    "language-learning",
+    "vocabulary"
+  ]
+}
