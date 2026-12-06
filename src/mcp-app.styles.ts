@@ -9,11 +9,13 @@ export const GlobalStyle = createGlobalStyle`
     --study-text: var(--color-text-primary, #111827);
     --study-text-secondary: var(--color-text-secondary, #4b5563);
     --study-border: var(--color-border-primary, #d1d5db);
-    --study-info-background: var(--color-background-info, #eff6ff);
-    --study-info-text: var(--color-text-info, #1e3a8a);
-    --study-info-border: var(--color-border-info, #93c5fd);
-    --study-warning-background: var(--color-background-warning, #fde68a);
-    --study-danger-background: var(--color-background-danger, #fca5a5);
+    --study-info-background: var(--color-background-tertiary, #f3f4f6);
+    --study-info-text: var(--color-text-primary, #374151);
+    --study-info-border: var(--color-border-secondary, #d1d5db);
+    --study-highlight-background: #fef08a;
+    --study-highlight-text: #422006;
+    --study-highlight-remove-background: #fca5a5;
+    --study-highlight-remove-text: #450a0a;
     --study-danger-text: var(--color-text-danger, #b91c1c);
     --study-accent: #2563eb;
     --study-accent-hover: #1d4ed8;
@@ -31,15 +33,17 @@ export const GlobalStyle = createGlobalStyle`
     --study-text: var(--color-text-primary, #f3f4f6);
     --study-text-secondary: var(--color-text-secondary, #b6bbc5);
     --study-border: var(--color-border-primary, #525866);
-    --study-info-background: var(--color-background-info, #172554);
-    --study-info-text: var(--color-text-info, #dbeafe);
-    --study-info-border: var(--color-border-info, #3b82f6);
-    --study-warning-background: var(--color-background-warning, #854d0e);
-    --study-danger-background: var(--color-background-danger, #7f1d1d);
+    --study-info-background: var(--color-background-tertiary, #2a2a2a);
+    --study-info-text: var(--color-text-primary, #f3f4f6);
+    --study-info-border: var(--color-border-secondary, #525866);
+    --study-highlight-background: #fbbf24;
+    --study-highlight-text: #1c1917;
+    --study-highlight-remove-background: #ef4444;
+    --study-highlight-remove-text: #ffffff;
     --study-danger-text: var(--color-text-danger, #fecaca);
-    --study-accent: #3b82f6;
-    --study-accent-hover: #2563eb;
-    --study-accent-focus: #93c5fd;
+    --study-accent: #204a80;
+    --study-accent-hover: #285d99;
+    --study-accent-focus: #60a5fa;
     --study-disabled: var(--color-background-disabled, #525866);
     --study-shadow: var(--shadow-sm, 0 1px 2px rgb(0 0 0 / 0.24));
   }
@@ -53,7 +57,12 @@ export const GlobalStyle = createGlobalStyle`
   html,
   body,
   #root {
-    min-height: 100%;
+    height: 100%;
+    overflow: hidden;
+  }
+
+  html {
+    font-size: 15px;
   }
 
   body {
@@ -64,7 +73,9 @@ export const GlobalStyle = createGlobalStyle`
 `;
 
 export const Workspace = styled.main`
-  min-height: 100%;
+  display: flex;
+  flex-direction: column;
+  height: 100%;
   width: min(100%, 760px);
   margin: 0 auto;
   padding: 32px 24px 48px;
@@ -87,10 +98,48 @@ export const WorkspaceTitle = styled.h1`
   text-align: center;
 `;
 
+export const ModeControl = styled.div`
+  display: grid;
+  justify-items: center;
+  gap: 8px;
+  margin: 0 auto 24px;
+`;
+
+export const ModeControlRow = styled.div`
+  position: relative;
+  display: grid;
+  place-items: center;
+  width: 100%;
+
+  @media (max-width: 560px) {
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    gap: 12px;
+  }
+`;
+
+export const ModeChoice = styled.div`
+  display: grid;
+  justify-items: center;
+  gap: 7px;
+
+  @media (max-width: 420px) {
+    width: 100%;
+  }
+`;
+
+export const ModeLabel = styled.span`
+  color: var(--study-text-secondary);
+  font-size: 0.75rem;
+  font-weight: 600;
+  letter-spacing: 0.04em;
+  line-height: 1;
+`;
+
 export const ModeSelector = styled.div`
   display: flex;
   width: fit-content;
-  margin: 0 auto 24px;
   padding: 4px;
   gap: 4px;
   border: 1px solid var(--study-border);
@@ -139,7 +188,14 @@ export const ModeButton = styled.button<{ $active: boolean }>`
 
 export const ContextList = styled.section`
   display: grid;
+  flex: 1;
+  min-height: 0;
+  align-content: start;
   gap: 14px;
+  padding-right: 4px;
+  overflow-x: hidden;
+  overflow-y: auto;
+  scrollbar-gutter: stable;
 `;
 
 export const ContextCard = styled.article`
@@ -163,46 +219,52 @@ export const EmptyState = styled.p`
 `;
 
 export const Highlight = styled.mark`
-  padding: 0 2px;
+  padding: 1px 3px;
   border-radius: 4px;
-  background-color: var(--study-warning-background);
-  color: var(--study-text);
+  background-color: var(--study-highlight-background);
+  color: var(--study-highlight-text);
+  font-weight: 550;
   cursor: pointer;
-  transition: background-color 120ms ease;
+  box-decoration-break: clone;
+  transition:
+    background-color 120ms ease,
+    color 120ms ease;
+  -webkit-box-decoration-break: clone;
 
   &:hover,
   &:focus-visible {
-    background-color: var(--study-danger-background);
+    background-color: var(--study-highlight-remove-background);
+    color: var(--study-highlight-remove-text);
     outline: none;
   }
 `;
 
-export const SubmissionPanel = styled.div`
-  display: grid;
-  gap: 10px;
-  justify-items: center;
-  margin-top: 24px;
-  text-align: center;
-`;
-
-export const SelectionCount = styled.p`
-  margin: 0;
-  color: var(--study-text-secondary);
-  font-size: 0.9rem;
-`;
-
 export const SubmitButton = styled.button`
-  justify-self: center;
-  padding: 10px 18px;
-  border: 1px solid var(--study-accent);
-  border-radius: 999px;
+  position: absolute;
+  bottom: 0;
+  left: calc(50% + 140px);
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-height: 43px;
+  padding: 9px 28px 9px 14px;
+  border: 0;
+  border-radius: 999px 0 0 999px;
   background-color: var(--study-accent);
   color: var(--study-on-accent);
   font: inherit;
-  font-size: 0.925rem;
+  font-size: 0.85rem;
   font-weight: 600;
+  white-space: nowrap;
   cursor: pointer;
-  box-shadow: var(--study-shadow);
+  clip-path: polygon(
+    0 0,
+    calc(100% - 20px) 0,
+    100% 50%,
+    calc(100% - 20px) 100%,
+    0 100%
+  );
+  filter: drop-shadow(var(--study-shadow));
   transition:
     background-color 140ms ease,
     transform 140ms ease;
@@ -213,14 +275,22 @@ export const SubmitButton = styled.button`
   }
 
   &:focus-visible {
-    outline: 2px solid var(--study-accent-focus);
-    outline-offset: 2px;
+    outline: none;
+    box-shadow: inset 0 0 0 2px var(--study-accent-focus);
   }
 
   &:disabled {
-    border-color: var(--study-disabled);
     background-color: var(--study-disabled);
     cursor: not-allowed;
+  }
+
+  @media (max-width: 560px) {
+    position: static;
+  }
+
+  @media (max-width: 420px) {
+    width: 100%;
+    white-space: normal;
   }
 `;
 

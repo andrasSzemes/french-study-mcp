@@ -219,7 +219,7 @@ function StudyWorkspace() {
     setTranslationExplanation(pendingExplanation);
 
     try {
-      const message = [
+      const modelContext = [
         "Explain the selected French expression in the learner's language as it is used in the supplied context.",
         "Use one or two short sentences and mention grammar only when it helps understanding.",
         "Do not reply with the explanation as ordinary chat prose. Call the French Study MCP show_translation tool exactly once with the requestId unchanged, and place the generated explanation in translation.explanation.",
@@ -241,9 +241,13 @@ function StudyWorkspace() {
         ),
       ].join("\n\n");
 
+      await app.updateModelContext({
+        content: [{ type: "text", text: modelContext }],
+      });
+
       const result = await app.sendMessage({
         role: "user",
-        content: [{ type: "text", text: message }],
+        content: [{ type: "text", text: `Explain “${text}”.` }],
       });
 
       if (result.isError) {
@@ -379,25 +383,49 @@ function StudyWorkspace() {
     <Styled.Workspace>
       <Styled.WorkspaceTitle>French Study Workspace</Styled.WorkspaceTitle>
 
-      <Styled.ModeSelector role="group" aria-label="Highlight mode">
-        <Styled.ModeButton
-          type="button"
-          $active={highlightMode === "translate"}
-          aria-pressed={highlightMode === "translate"}
-          onClick={() => setHighlightMode("translate")}
-        >
-          Translate
-        </Styled.ModeButton>
+      <Styled.ModeControl>
+        <Styled.ModeControlRow>
+          <Styled.ModeChoice>
+            <Styled.ModeLabel id="highlight-mode-label">Highlight mode</Styled.ModeLabel>
 
-        <Styled.ModeButton
-          type="button"
-          $active={highlightMode === "card"}
-          aria-pressed={highlightMode === "card"}
-          onClick={() => setHighlightMode("card")}
-        >
-          Card creation
-        </Styled.ModeButton>
-      </Styled.ModeSelector>
+            <Styled.ModeSelector role="group" aria-labelledby="highlight-mode-label">
+              <Styled.ModeButton
+                type="button"
+                $active={highlightMode === "translate"}
+                aria-pressed={highlightMode === "translate"}
+                onClick={() => setHighlightMode("translate")}
+              >
+                Translate
+              </Styled.ModeButton>
+
+              <Styled.ModeButton
+                type="button"
+                $active={highlightMode === "card"}
+                aria-pressed={highlightMode === "card"}
+                onClick={() => setHighlightMode("card")}
+              >
+                Select for cards
+              </Styled.ModeButton>
+            </Styled.ModeSelector>
+          </Styled.ModeChoice>
+
+          {cardSelections.length > 0 ? (
+            <Styled.SubmitButton
+              type="button"
+              disabled={isSubmitting}
+              onClick={() => void submitCardSelections()}
+            >
+              <span>{isSubmitting ? "Sending card batch…" : "Create cards"}</span>
+            </Styled.SubmitButton>
+          ) : null}
+        </Styled.ModeControlRow>
+
+        {submissionError ? (
+          <Styled.SubmissionError role="alert">
+            {submissionError}
+          </Styled.SubmissionError>
+        ) : null}
+      </Styled.ModeControl>
 
       {contexts.length === 0 ? (
         <Styled.EmptyState>Waiting for French contexts…</Styled.EmptyState>
@@ -430,30 +458,6 @@ function StudyWorkspace() {
         </Styled.ContextList>
       )}
 
-      {highlightMode === "card" && contexts.length > 0 ? (
-        <Styled.SubmissionPanel>
-          <Styled.SelectionCount>
-            {cardSelections.length} highlighted selection
-            {cardSelections.length === 1 ? "" : "s"}
-          </Styled.SelectionCount>
-
-          <Styled.SubmitButton
-            type="button"
-            disabled={cardSelections.length === 0 || isSubmitting}
-            onClick={() => void submitCardSelections()}
-          >
-            {isSubmitting
-              ? "Sending card batch…"
-              : "Create cards based on the highlighted contexts"}
-          </Styled.SubmitButton>
-
-          {submissionError ? (
-            <Styled.SubmissionError role="alert">
-              {submissionError}
-            </Styled.SubmissionError>
-          ) : null}
-        </Styled.SubmissionPanel>
-      ) : null}
     </Styled.Workspace>
   );
 }
