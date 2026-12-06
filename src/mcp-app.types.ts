@@ -23,4 +23,18 @@ export interface TranslationExplanation extends TextSelection {
   explanation?: string;
 }
 
+export interface WorkspaceToolResult {
+  type: "workspace";
+  contexts: StudyContext[];
+}
+
+export interface TranslationToolResult {
+  type: "translation";
+  requestId: string;
+  contexts: StudyContext[];
+  translation: TranslationExplanation;
+}
+
+export type StudyToolResult = WorkspaceToolResult | TranslationToolResult;
+
 export type HighlightMode = "translate" | "card";

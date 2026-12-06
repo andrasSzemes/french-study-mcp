@@ -14,6 +14,14 @@ const contextSchema = z.object({
   text: z.string().min(1),
 });
 
+const translationSchema = z.object({
+  contextId: z.string().min(1),
+  text: z.string().min(1),
+  start: z.number().int().nonnegative(),
+  end: z.number().int().positive(),
+  explanation: z.string().min(1),
+});
+
 function createServer(): McpServer {
   const server = new McpServer({
     name: "french-study-mcp",
@@ -69,6 +77,7 @@ function createServer(): McpServer {
         contexts: z.array(contextSchema).min(1),
       }),
       outputSchema: z.object({
+        type: z.literal("workspace"),
         contexts: z.array(contextSchema),
       }),
       _meta: {
@@ -85,7 +94,55 @@ function createServer(): McpServer {
         },
       ],
       structuredContent: {
+        type: "workspace" as const,
         contexts,
+      },
+    }),
+  );
+
+  registerAppTool(
+    server,
+    "show_translation",
+    {
+      title: "Show French Translation",
+      description:
+        "Return a generated explanation for a selected French expression to the French Study Workspace. Call this tool after the workspace sends a translation request to the chat.",
+      inputSchema: z.object({
+        requestId: z.string().min(1),
+        contexts: z.array(contextSchema).min(1),
+        translation: translationSchema,
+      }),
+      outputSchema: z.object({
+        type: z.literal("translation"),
+        requestId: z.string().min(1),
+        contexts: z.array(contextSchema),
+        translation: translationSchema.extend({
+          id: z.string().min(1),
+          status: z.literal("ready"),
+        }),
+      }),
+      _meta: {
+        ui: {
+          resourceUri: workspaceResourceUri,
+        },
+      },
+    },
+    async ({ requestId, contexts, translation }) => ({
+      content: [
+        {
+          type: "text",
+          text: `Prepared an explanation for "${translation.text}".`,
+        },
+      ],
+      structuredContent: {
+        type: "translation" as const,
+        requestId,
+        contexts,
+        translation: {
+          ...translation,
+          id: requestId,
+          status: "ready" as const,
+        },
       },
     }),
   );

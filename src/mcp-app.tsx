@@ -6,6 +6,7 @@ import type {
   CardSelection,
   HighlightMode,
   StudyContext,
+  StudyToolResult,
   TextSelection,
   TranslationExplanation,
 } from "./mcp-app.types.js";
@@ -102,6 +103,7 @@ function StudyWorkspace() {
   const [submissionError, setSubmissionError] = useState<string | null>(null);
   const workspaceId = useRef(crypto.randomUUID());
   const batchSequence = useRef(1);
+  const activeTranslationRequestId = useRef<string | null>(null);
 
   const { app, error } = useApp({
     appInfo: {
@@ -111,9 +113,30 @@ function StudyWorkspace() {
     capabilities: {},
     onAppCreated: (createdApp) => {
       createdApp.ontoolresult = async (result) => {
-        const structuredContent = result.structuredContent as { contexts?: StudyContext[] } | undefined;
+        const structuredContent = result.structuredContent as
+          | StudyToolResult
+          | undefined;
 
-        setContexts(structuredContent?.contexts ?? []);
+        if (!structuredContent) {
+          return;
+        }
+
+        if (structuredContent.type === "translation") {
+          if (
+            activeTranslationRequestId.current &&
+            activeTranslationRequestId.current !== structuredContent.requestId
+          ) {
+            return;
+          }
+
+          activeTranslationRequestId.current = structuredContent.requestId;
+          setContexts(structuredContent.contexts);
+          setTranslationExplanation(structuredContent.translation);
+          return;
+        }
+
+        activeTranslationRequestId.current = null;
+        setContexts(structuredContent.contexts);
         setCardSelections([]);
         setTranslationExplanation(null);
         setSubmissionError(null);
@@ -172,19 +195,21 @@ function StudyWorkspace() {
 
     const { text, start, end } = textSelection;
     const hostLocale = app.getHostContext()?.locale;
-    const id = `${context.id}:${start}:${end}`;
-    const existingExplanation =
-      translationExplanation?.id === id ? translationExplanation : null;
+    const existingExplanation = translationExplanation;
 
     if (
-      existingExplanation?.status === "loading" ||
-      existingExplanation?.status === "ready"
+      existingExplanation?.contextId === context.id &&
+      existingExplanation.start === start &&
+      existingExplanation.end === end &&
+      existingExplanation.status !== "error"
     ) {
       return;
     }
 
+    const requestId = crypto.randomUUID();
+
     const pendingExplanation: TranslationExplanation = {
-      id,
+      id: requestId,
       contextId: context.id,
       text,
       start,
@@ -192,63 +217,43 @@ function StudyWorkspace() {
       status: "loading",
     };
 
+    activeTranslationRequestId.current = requestId;
     setTranslationExplanation(pendingExplanation);
 
-    if (!app.getHostCapabilities()?.sampling) {
-      setTranslationExplanation((currentExplanation) =>
-        currentExplanation?.id === id
-          ? {
-              ...currentExplanation,
-              status: "error",
-              explanation:
-                "This host does not support direct language-model explanations.",
-            }
-          : currentExplanation,
-      );
-      return;
-    }
-
     try {
-      const result = await app.createSamplingMessage({
-        systemPrompt: [
-          "You are a concise French vocabulary tutor.",
-          "Explain the selected expression in the learner's language as it is used in the supplied context.",
-          hostLocale ? `The learner's host locale is ${hostLocale}.` : "",
-          "Use plain text, one or two short sentences, and mention grammar only when it helps understanding.",
-        ]
-          .filter(Boolean)
-          .join(" "),
-        messages: [
+      const message = [
+        "Explain the selected French expression in the learner's language as it is used in the supplied context.",
+        "Use one or two short sentences and mention grammar only when it helps understanding.",
+        "Do not reply with the explanation as ordinary chat prose. Call the French Study MCP show_translation tool exactly once with the requestId and contexts unchanged, and place the generated explanation in translation.explanation.",
+        JSON.stringify(
           {
-            role: "user",
-            content: {
-              type: "text",
-              text: `French context: ${context.text}\nSelected expression: ${text}`,
+            requestId,
+            learnerLocale: hostLocale,
+            contexts,
+            translation: {
+              contextId: context.id,
+              context: context.text,
+              text,
+              start,
+              end,
             },
           },
-        ],
-        maxTokens: 180,
-        temperature: 0.2,
+          null,
+          2,
+        ),
+      ].join("\n\n");
+
+      const result = await app.sendMessage({
+        role: "user",
+        content: [{ type: "text", text: message }],
       });
 
-      if (result.content.type !== "text") {
-        throw new Error("The model returned an unsupported explanation format.");
+      if (result.isError) {
+        throw new Error("The chat did not accept the translation request.");
       }
-
-      const explanationText = result.content.text;
-
-      setTranslationExplanation((currentExplanation) =>
-        currentExplanation?.id === id
-          ? {
-              ...currentExplanation,
-              status: "ready",
-              explanation: explanationText,
-            }
-          : currentExplanation,
-      );
     } catch (caughtError) {
       setTranslationExplanation((currentExplanation) =>
-        currentExplanation?.id === id
+        currentExplanation?.id === requestId
           ? {
               ...currentExplanation,
               status: "error",
@@ -311,6 +316,7 @@ function StudyWorkspace() {
       }
 
       batchSequence.current += 1;
+      activeTranslationRequestId.current = null;
       setCardSelections([]);
       setTranslationExplanation(null);
       setContexts([]);
