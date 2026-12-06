@@ -25,8 +25,23 @@ export interface TranslationExplanation extends TextSelection {
 
 export interface WorkspaceToolResult {
   type: "workspace";
+  workspaceId: string;
+  revision: number;
   contexts: StudyContext[];
 }
+
+export type WorkspaceUpdateLookupResult =
+  | {
+      status: "unchanged";
+    }
+  | {
+      status: "updated";
+      revision: number;
+      contexts: StudyContext[];
+    }
+  | {
+      status: "missing";
+    };
 
 export type TranslationLookupResult =
   | {

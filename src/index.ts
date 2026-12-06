@@ -3,6 +3,7 @@ import { serveStdio } from "@modelcontextprotocol/server/stdio";
 import * as z from "zod/v4";
 import { registerAppResource, registerAppTool, RESOURCE_MIME_TYPE } from "@modelcontextprotocol/ext-apps/server";
 import { readFile } from "node:fs/promises";
+import { randomUUID } from "node:crypto";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 
@@ -32,11 +33,19 @@ type StoredNextBatch = {
   contexts: z.infer<typeof contextSchema>[];
 };
 
+type StoredWorkspace = {
+  lastAccessedAt: number;
+  revision: number;
+  contexts: z.infer<typeof contextSchema>[];
+};
+
 const resultLifetimeMs = 5 * 60 * 1000;
+const workspaceLifetimeMs = 2 * 60 * 60 * 1000;
 
 function createServer(): McpServer {
   const translationResults = new Map<string, StoredTranslation>();
   const nextBatchResults = new Map<string, StoredNextBatch>();
+  const workspaces = new Map<string, StoredWorkspace>();
 
   function removeExpiredResults() {
     const expirationTime = Date.now() - resultLifetimeMs;
@@ -50,6 +59,16 @@ function createServer(): McpServer {
     for (const [requestId, result] of nextBatchResults) {
       if (result.createdAt < expirationTime) {
         nextBatchResults.delete(requestId);
+      }
+    }
+  }
+
+  function removeExpiredWorkspaces() {
+    const expirationTime = Date.now() - workspaceLifetimeMs;
+
+    for (const [workspaceId, workspace] of workspaces) {
+      if (workspace.lastAccessedAt < expirationTime) {
+        workspaces.delete(workspaceId);
       }
     }
   }
@@ -109,6 +128,8 @@ function createServer(): McpServer {
       }),
       outputSchema: z.object({
         type: z.literal("workspace"),
+        workspaceId: z.string().min(1),
+        revision: z.number().int().positive(),
         contexts: z.array(contextSchema),
       }),
       _meta: {
@@ -117,18 +138,158 @@ function createServer(): McpServer {
         },
       },
     },
-    async ({ contexts }) => ({
-      content: [
-        {
-          type: "text",
-          text: `Received ${contexts.length} French study context(s).`,
-        },
-      ],
-      structuredContent: {
-        type: "workspace" as const,
+    async ({ contexts }) => {
+      removeExpiredWorkspaces();
+
+      const workspaceId = randomUUID();
+      const revision = 1;
+
+      workspaces.set(workspaceId, {
+        lastAccessedAt: Date.now(),
+        revision,
         contexts,
+      });
+
+      return {
+        content: [
+          {
+            type: "text",
+            text: `Opened French Study Workspace ${workspaceId} with ${contexts.length} context(s). When the user asks in chat to change this open workspace, call update_study_workspace with this workspaceId instead of opening a new workspace.`,
+          },
+        ],
+        structuredContent: {
+          type: "workspace" as const,
+          workspaceId,
+          revision,
+          contexts,
+        },
+      };
+    },
+  );
+
+  server.registerTool(
+    "update_study_workspace",
+    {
+      title: "Update French Study Workspace",
+      description:
+        "Update an already open French Study Workspace in place. Use this instead of open_study_workspace when the user asks in chat to change, replace, resize, or regenerate the content shown in an existing workspace. Use the workspaceId returned by the most recent open_study_workspace call.",
+      inputSchema: z.object({
+        workspaceId: z.string().min(1),
+        contexts: z.array(contextSchema).min(1),
+      }),
+      outputSchema: z.discriminatedUnion("status", [
+        z.object({
+          status: z.literal("updated"),
+          revision: z.number().int().positive(),
+        }),
+        z.object({
+          status: z.literal("missing"),
+        }),
+      ]),
+    },
+    async ({ workspaceId, contexts }) => {
+      removeExpiredWorkspaces();
+      const workspace = workspaces.get(workspaceId);
+
+      if (!workspace) {
+        return {
+          content: [
+            {
+              type: "text",
+              text: "The requested workspace is no longer available. Open a new workspace before trying to update it.",
+            },
+          ],
+          structuredContent: {
+            status: "missing" as const,
+          },
+        };
+      }
+
+      const revision = workspace.revision + 1;
+
+      workspaces.set(workspaceId, {
+        lastAccessedAt: Date.now(),
+        revision,
+        contexts,
+      });
+
+      return {
+        content: [
+          {
+            type: "text",
+            text: `Updated workspace ${workspaceId} to revision ${revision} with ${contexts.length} context(s).`,
+          },
+        ],
+        structuredContent: {
+          status: "updated" as const,
+          revision,
+        },
+      };
+    },
+  );
+
+  server.registerTool(
+    "get_workspace_update",
+    {
+      title: "Get French Study Workspace Update",
+      description:
+        "Check for a newer version of an open French Study Workspace for the workspace UI.",
+      inputSchema: z.object({
+        workspaceId: z.string().min(1),
+        afterRevision: z.number().int().nonnegative(),
+      }),
+      outputSchema: z.discriminatedUnion("status", [
+        z.object({
+          status: z.literal("unchanged"),
+        }),
+        z.object({
+          status: z.literal("updated"),
+          revision: z.number().int().positive(),
+          contexts: z.array(contextSchema).min(1),
+        }),
+        z.object({
+          status: z.literal("missing"),
+        }),
+      ]),
+      _meta: {
+        ui: {
+          visibility: ["app"],
+        },
       },
-    }),
+    },
+    async ({ workspaceId, afterRevision }) => {
+      removeExpiredWorkspaces();
+      const workspace = workspaces.get(workspaceId);
+
+      if (!workspace) {
+        return {
+          content: [{ type: "text", text: "The workspace is no longer available." }],
+          structuredContent: {
+            status: "missing" as const,
+          },
+        };
+      }
+
+      workspace.lastAccessedAt = Date.now();
+
+      if (workspace.revision <= afterRevision) {
+        return {
+          content: [{ type: "text", text: "The workspace has not changed." }],
+          structuredContent: {
+            status: "unchanged" as const,
+          },
+        };
+      }
+
+      return {
+        content: [{ type: "text", text: "A workspace update is ready." }],
+        structuredContent: {
+          status: "updated" as const,
+          revision: workspace.revision,
+          contexts: workspace.contexts,
+        },
+      };
+    },
   );
 
   server.registerTool(

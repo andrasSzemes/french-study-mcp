@@ -1,4 +1,4 @@
-import { StrictMode, useRef, useState, type MouseEvent as ReactMouseEvent, type ReactNode } from "react";
+import { StrictMode, useEffect, useRef, useState, type MouseEvent as ReactMouseEvent, type ReactNode } from "react";
 import { createRoot } from "react-dom/client";
 import { useApp, useHostStyles } from "@modelcontextprotocol/ext-apps/react";
 import * as Styled from "./mcp-app.styles.js";
@@ -10,6 +10,7 @@ import type {
   TextSelection,
   TranslationExplanation,
   TranslationLookupResult,
+  WorkspaceUpdateLookupResult,
   WorkspaceToolResult,
 } from "./mcp-app.types.js";
 
@@ -17,6 +18,7 @@ const translationPollIntervalMs = 500;
 const translationPollAttempts = 60;
 const nextBatchPollIntervalMs = 500;
 const nextBatchPollAttempts = 60;
+const workspaceUpdatePollIntervalMs = 1000;
 
 function wait(milliseconds: number) {
   return new Promise<void>((resolve) => {
@@ -116,7 +118,10 @@ function StudyWorkspace() {
   const [isRequestingNextBatch, setIsRequestingNextBatch] = useState(false);
   const [submissionError, setSubmissionError] = useState<string | null>(null);
   const [nextBatchError, setNextBatchError] = useState<string | null>(null);
-  const workspaceId = useRef(crypto.randomUUID());
+  const [activeWorkspaceId, setActiveWorkspaceId] = useState<string | null>(null);
+  const [workspaceUpdateError, setWorkspaceUpdateError] = useState<string | null>(null);
+  const cardBatchWorkspaceId = useRef(crypto.randomUUID());
+  const workspaceRevision = useRef(0);
   const batchSequence = useRef(1);
   const activeTranslationRequestId = useRef<string | null>(null);
   const activeNextBatchRequestId = useRef<string | null>(null);
@@ -139,11 +144,14 @@ function StudyWorkspace() {
 
         activeTranslationRequestId.current = null;
         activeNextBatchRequestId.current = null;
+        workspaceRevision.current = structuredContent.revision;
+        setActiveWorkspaceId(structuredContent.workspaceId);
         setContexts(structuredContent.contexts);
         setCardSelections([]);
         setTranslationExplanation(null);
         setSubmissionError(null);
         setNextBatchError(null);
+        setWorkspaceUpdateError(null);
       };
 
       createdApp.onerror = console.error;
@@ -151,6 +159,73 @@ function StudyWorkspace() {
   });
 
   useHostStyles(app, app?.getHostContext());
+
+  useEffect(() => {
+    if (!app || !activeWorkspaceId) {
+      return;
+    }
+
+    const currentApp = app;
+    let cancelled = false;
+
+    async function watchWorkspaceUpdates() {
+      while (!cancelled) {
+        await wait(workspaceUpdatePollIntervalMs);
+
+        if (cancelled) {
+          return;
+        }
+
+        try {
+          const result = await currentApp.callServerTool({
+            name: "get_workspace_update",
+            arguments: {
+              workspaceId: activeWorkspaceId,
+              afterRevision: workspaceRevision.current,
+            },
+          });
+
+          if (result.isError) {
+            throw new Error("The workspace update could not be retrieved.");
+          }
+
+          const structuredContent = result.structuredContent as
+            | WorkspaceUpdateLookupResult
+            | undefined;
+
+          if (structuredContent?.status === "missing") {
+            setWorkspaceUpdateError(
+              "The workspace connection expired. Reopen the workspace to receive chat updates.",
+            );
+            return;
+          }
+
+          if (structuredContent?.status !== "updated") {
+            continue;
+          }
+
+          workspaceRevision.current = structuredContent.revision;
+          activeTranslationRequestId.current = null;
+          setContexts(structuredContent.contexts);
+          setCardSelections([]);
+          setTranslationExplanation(null);
+          setSubmissionError(null);
+          setNextBatchError(null);
+          setWorkspaceUpdateError(null);
+        } catch (caughtError) {
+          if (!cancelled) {
+            console.error(caughtError);
+          }
+        }
+      }
+    }
+
+    void watchWorkspaceUpdates();
+
+    return () => {
+      cancelled = true;
+    };
+  }, [app, activeWorkspaceId]);
 
   function handleContextMouseUp(context: StudyContext, event: ReactMouseEvent<HTMLParagraphElement>) {
     const textSelection = readTextSelection(event.currentTarget);
@@ -433,7 +508,7 @@ function StudyWorkspace() {
     setIsSubmitting(true);
     setSubmissionError(null);
 
-    const batchId = `${workspaceId.current}:${batchSequence.current}`;
+    const batchId = `${cardBatchWorkspaceId.current}:${batchSequence.current}`;
     const selectedContexts = contexts
       .map((context) => ({
         id: context.id,
@@ -551,6 +626,12 @@ function StudyWorkspace() {
         {nextBatchError ? (
           <Styled.SubmissionError role="alert">
             {nextBatchError}
+          </Styled.SubmissionError>
+        ) : null}
+
+        {workspaceUpdateError ? (
+          <Styled.SubmissionError role="alert">
+            {workspaceUpdateError}
           </Styled.SubmissionError>
         ) : null}
       </Styled.ModeControl>
