@@ -1,34 +1,56 @@
 import { StrictMode, useRef, useState, type MouseEvent as ReactMouseEvent, type ReactNode } from "react";
 import { createRoot } from "react-dom/client";
 import { useApp } from "@modelcontextprotocol/ext-apps/react";
-import {
-  ContextCard,
-  ContextList,
-  ContextText,
-  Highlight,
-  ModeButton,
-  ModeSelector,
-  SelectionCount,
-  SubmissionError,
-  SubmissionPanel,
-  SubmitButton,
-  Workspace,
-} from "./mcp-app.styles.js";
+import * as Styled from "./mcp-app.styles.js";
+import type {
+  CardSelection,
+  HighlightMode,
+  StudyContext,
+  TextSelection,
+  TranslationExplanation,
+} from "./mcp-app.types.js";
 
-interface StudyContext {
-  id: string;
-  text: string;
+function readTextSelection(
+  paragraph: HTMLParagraphElement,
+): TextSelection | null {
+  const browserSelection = window.getSelection();
+
+  if (
+    !browserSelection ||
+    browserSelection.rangeCount === 0 ||
+    browserSelection.isCollapsed
+  ) {
+    return null;
+  }
+
+  const range = browserSelection.getRangeAt(0);
+
+  if (!paragraph.contains(range.commonAncestorContainer)) {
+    return null;
+  }
+
+  const rawText = range.toString();
+  const selectedText = rawText.trim();
+
+  if (!selectedText) {
+    return null;
+  }
+
+  const prefixRange = range.cloneRange();
+  prefixRange.selectNodeContents(paragraph);
+  prefixRange.setEnd(range.startContainer, range.startOffset);
+
+  const leadingWhitespace = rawText.length - rawText.trimStart().length;
+  const start = prefixRange.toString().length + leadingWhitespace;
+
+  browserSelection.removeAllRanges();
+
+  return {
+    text: selectedText,
+    start,
+    end: start + selectedText.length,
+  };
 }
-
-interface CardSelection {
-  id: string;
-  contextId: string;
-  text: string;
-  start: number;
-  end: number;
-}
-
-type HighlightMode = "translate" | "card";
 
 function renderHighlightedText(
   text: string,
@@ -44,7 +66,7 @@ function renderHighlightedText(
     parts.push(text.slice(cursor, selection.start));
 
     parts.push(
-      <Highlight
+      <Styled.Highlight
         key={selection.id}
         role="button"
         tabIndex={0}
@@ -59,7 +81,7 @@ function renderHighlightedText(
         }}
       >
         {text.slice(selection.start, selection.end)}
-      </Highlight>,
+      </Styled.Highlight>,
     );
 
     cursor = selection.end;
@@ -74,6 +96,8 @@ function StudyWorkspace() {
   const [contexts, setContexts] = useState<StudyContext[]>([]);
   const [highlightMode, setHighlightMode] = useState<HighlightMode>("translate");
   const [cardSelections, setCardSelections] = useState<CardSelection[]>([]);
+  const [translationExplanation, setTranslationExplanation] =
+    useState<TranslationExplanation | null>(null);
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [submissionError, setSubmissionError] = useState<string | null>(null);
   const workspaceId = useRef(crypto.randomUUID());
@@ -91,6 +115,7 @@ function StudyWorkspace() {
 
         setContexts(structuredContent?.contexts ?? []);
         setCardSelections([]);
+        setTranslationExplanation(null);
         setSubmissionError(null);
       };
 
@@ -99,37 +124,18 @@ function StudyWorkspace() {
   });
 
   function handleContextMouseUp(context: StudyContext, event: ReactMouseEvent<HTMLParagraphElement>) {
-    if (highlightMode !== "card") {
+    const textSelection = readTextSelection(event.currentTarget);
+
+    if (!textSelection) {
       return;
     }
 
-    const browserSelection = window.getSelection();
-
-    if (!browserSelection || browserSelection.rangeCount === 0 || browserSelection.isCollapsed) {
+    if (highlightMode === "translate") {
+      void requestTranslation(context, textSelection);
       return;
     }
 
-    const range = browserSelection.getRangeAt(0);
-    const paragraph = event.currentTarget;
-
-    if (!paragraph.contains(range.commonAncestorContainer)) {
-      return;
-    }
-
-    const rawText = range.toString();
-    const selectedText = rawText.trim();
-
-    if (!selectedText) {
-      return;
-    }
-
-    const prefixRange = range.cloneRange();
-    prefixRange.selectNodeContents(paragraph);
-    prefixRange.setEnd(range.startContainer, range.startOffset);
-
-    const leadingWhitespace = rawText.length - rawText.trimStart().length;
-    const start = prefixRange.toString().length + leadingWhitespace;
-    const end = start + selectedText.length;
+    const { text, start, end } = textSelection;
     const id = `${context.id}:${start}:${end}`;
 
     setCardSelections((currentSelections) => {
@@ -148,14 +154,112 @@ function StudyWorkspace() {
         {
           id,
           contextId: context.id,
-          text: selectedText,
+          text,
           start,
           end,
         },
       ];
     });
+  }
 
-    browserSelection.removeAllRanges();
+  async function requestTranslation(
+    context: StudyContext,
+    textSelection: TextSelection,
+  ) {
+    if (!app) {
+      return;
+    }
+
+    const { text, start, end } = textSelection;
+    const hostLocale = app.getHostContext()?.locale;
+    const id = `${context.id}:${start}:${end}`;
+    const existingExplanation =
+      translationExplanation?.id === id ? translationExplanation : null;
+
+    if (
+      existingExplanation?.status === "loading" ||
+      existingExplanation?.status === "ready"
+    ) {
+      return;
+    }
+
+    const pendingExplanation: TranslationExplanation = {
+      id,
+      contextId: context.id,
+      text,
+      start,
+      end,
+      status: "loading",
+    };
+
+    setTranslationExplanation(pendingExplanation);
+
+    if (!app.getHostCapabilities()?.sampling) {
+      setTranslationExplanation((currentExplanation) =>
+        currentExplanation?.id === id
+          ? {
+              ...currentExplanation,
+              status: "error",
+              explanation:
+                "This host does not support direct language-model explanations.",
+            }
+          : currentExplanation,
+      );
+      return;
+    }
+
+    try {
+      const result = await app.createSamplingMessage({
+        systemPrompt: [
+          "You are a concise French vocabulary tutor.",
+          "Explain the selected expression in the learner's language as it is used in the supplied context.",
+          hostLocale ? `The learner's host locale is ${hostLocale}.` : "",
+          "Use plain text, one or two short sentences, and mention grammar only when it helps understanding.",
+        ]
+          .filter(Boolean)
+          .join(" "),
+        messages: [
+          {
+            role: "user",
+            content: {
+              type: "text",
+              text: `French context: ${context.text}\nSelected expression: ${text}`,
+            },
+          },
+        ],
+        maxTokens: 180,
+        temperature: 0.2,
+      });
+
+      if (result.content.type !== "text") {
+        throw new Error("The model returned an unsupported explanation format.");
+      }
+
+      const explanationText = result.content.text;
+
+      setTranslationExplanation((currentExplanation) =>
+        currentExplanation?.id === id
+          ? {
+              ...currentExplanation,
+              status: "ready",
+              explanation: explanationText,
+            }
+          : currentExplanation,
+      );
+    } catch (caughtError) {
+      setTranslationExplanation((currentExplanation) =>
+        currentExplanation?.id === id
+          ? {
+              ...currentExplanation,
+              status: "error",
+              explanation:
+                caughtError instanceof Error
+                  ? caughtError.message
+                  : "The explanation could not be generated.",
+            }
+          : currentExplanation,
+      );
+    }
   }
 
   function removeCardSelection(selectionId: string) {
@@ -208,6 +312,7 @@ function StudyWorkspace() {
 
       batchSequence.current += 1;
       setCardSelections([]);
+      setTranslationExplanation(null);
       setContexts([]);
     } catch (caughtError) {
       setSubmissionError(
@@ -229,55 +334,68 @@ function StudyWorkspace() {
   }
 
   return (
-    <Workspace>
+    <Styled.Workspace>
       <h1>French Study Workspace</h1>
 
-      <ModeSelector role="group" aria-label="Highlight mode">
-        <ModeButton
+      <Styled.ModeSelector role="group" aria-label="Highlight mode">
+        <Styled.ModeButton
           type="button"
           $active={highlightMode === "translate"}
           aria-pressed={highlightMode === "translate"}
           onClick={() => setHighlightMode("translate")}
         >
           Translate
-        </ModeButton>
+        </Styled.ModeButton>
 
-        <ModeButton
+        <Styled.ModeButton
           type="button"
           $active={highlightMode === "card"}
           aria-pressed={highlightMode === "card"}
           onClick={() => setHighlightMode("card")}
         >
           Card creation
-        </ModeButton>
-      </ModeSelector>
+        </Styled.ModeButton>
+      </Styled.ModeSelector>
 
       {contexts.length === 0 ? (
         <p>Waiting for French contexts…</p>
       ) : (
-        <ContextList aria-label="French study contexts">
+        <Styled.ContextList aria-label="French study contexts">
           {contexts.map((context) => (
-            <ContextCard key={context.id} data-context-id={context.id}>
-              <ContextText onMouseUp={(event) => handleContextMouseUp(context, event)}>
+            <Styled.ContextCard key={context.id} data-context-id={context.id}>
+              <Styled.ContextText onMouseUp={(event) => handleContextMouseUp(context, event)}>
                 {renderHighlightedText(
                   context.text,
                   cardSelections.filter((selection) => selection.contextId === context.id),
                   removeCardSelection,
                 )}
-              </ContextText>
-            </ContextCard>
+              </Styled.ContextText>
+
+              {translationExplanation?.contextId === context.id ? (
+                <Styled.TranslationBubble key={translationExplanation.id}>
+                  <Styled.TranslationTerm>
+                    {translationExplanation.text}
+                  </Styled.TranslationTerm>
+                  <Styled.TranslationMessage>
+                    {translationExplanation.status === "loading"
+                      ? "Generating an explanation…"
+                      : translationExplanation.explanation}
+                  </Styled.TranslationMessage>
+                </Styled.TranslationBubble>
+              ) : null}
+            </Styled.ContextCard>
           ))}
-        </ContextList>
+        </Styled.ContextList>
       )}
 
       {highlightMode === "card" && contexts.length > 0 ? (
-        <SubmissionPanel>
-          <SelectionCount>
+        <Styled.SubmissionPanel>
+          <Styled.SelectionCount>
             {cardSelections.length} highlighted selection
             {cardSelections.length === 1 ? "" : "s"}
-          </SelectionCount>
+          </Styled.SelectionCount>
 
-          <SubmitButton
+          <Styled.SubmitButton
             type="button"
             disabled={cardSelections.length === 0 || isSubmitting}
             onClick={() => void submitCardSelections()}
@@ -285,14 +403,16 @@ function StudyWorkspace() {
             {isSubmitting
               ? "Sending card batch…"
               : "Create cards based on the highlighted contexts"}
-          </SubmitButton>
+          </Styled.SubmitButton>
 
           {submissionError ? (
-            <SubmissionError role="alert">{submissionError}</SubmissionError>
+            <Styled.SubmissionError role="alert">
+              {submissionError}
+            </Styled.SubmissionError>
           ) : null}
-        </SubmissionPanel>
+        </Styled.SubmissionPanel>
       ) : null}
-    </Workspace>
+    </Styled.Workspace>
   );
 }
 

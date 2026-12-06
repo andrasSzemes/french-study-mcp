@@ -107,3 +107,22 @@ export const SubmissionError = styled.p`
   color: #b91c1c;
   font-size: 0.9rem;
 `;
+
+export const TranslationBubble = styled.aside`
+  margin-top: 12px;
+  padding: 12px 14px;
+  border: 1px solid #93c5fd;
+  border-radius: 10px;
+  background-color: #eff6ff;
+`;
+
+export const TranslationTerm = styled.strong`
+  display: block;
+  margin-bottom: 4px;
+`;
+
+export const TranslationMessage = styled.p`
+  margin: 0;
+  color: #374151;
+  line-height: 1.45;
+`;
