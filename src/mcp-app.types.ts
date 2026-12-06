@@ -37,4 +37,13 @@ export type TranslationLookupResult =
       translation: TranslationExplanation;
     };
 
+export type NextBatchLookupResult =
+  | {
+      status: "pending";
+    }
+  | {
+      status: "ready";
+      contexts: StudyContext[];
+    };
+
 export type HighlightMode = "translate" | "card";

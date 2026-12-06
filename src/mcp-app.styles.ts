@@ -210,6 +210,8 @@ export const ContextText = styled.p`
   margin: 0;
   font-size: 1rem;
   line-height: 1.6;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
 `;
 
 export const EmptyState = styled.p`
@@ -239,17 +241,12 @@ export const Highlight = styled.mark`
   }
 `;
 
-export const SubmitButton = styled.button`
-  position: absolute;
-  bottom: 0;
-  left: calc(50% + 140px);
+const ArrowButton = styled.button`
   display: inline-flex;
   align-items: center;
   justify-content: center;
   min-height: 43px;
-  padding: 9px 28px 9px 14px;
   border: 0;
-  border-radius: 999px 0 0 999px;
   background-color: var(--study-accent);
   color: var(--study-on-accent);
   font: inherit;
@@ -257,13 +254,6 @@ export const SubmitButton = styled.button`
   font-weight: 600;
   white-space: nowrap;
   cursor: pointer;
-  clip-path: polygon(
-    0 0,
-    calc(100% - 20px) 0,
-    100% 50%,
-    calc(100% - 20px) 100%,
-    0 100%
-  );
   filter: drop-shadow(var(--study-shadow));
   transition:
     background-color 140ms ease,
@@ -284,13 +274,47 @@ export const SubmitButton = styled.button`
     cursor: not-allowed;
   }
 
-  @media (max-width: 560px) {
-    position: static;
-  }
-
   @media (max-width: 420px) {
     width: 100%;
     white-space: normal;
+  }
+`;
+
+export const NextBatchButton = styled(ArrowButton)`
+  position: absolute;
+  right: calc(50% + 140px);
+  bottom: 0;
+  padding: 9px 28px 9px 14px;
+  border-radius: 999px 0 0 999px;
+  clip-path: polygon(
+    0 0,
+    calc(100% - 20px) 0,
+    100% 50%,
+    calc(100% - 20px) 100%,
+    0 100%
+  );
+
+  @media (max-width: 560px) {
+    position: static;
+  }
+`;
+
+export const SubmitButton = styled(ArrowButton)`
+  position: absolute;
+  bottom: 0;
+  left: calc(50% + 140px);
+  padding: 9px 28px 9px 14px;
+  border-radius: 999px 0 0 999px;
+  clip-path: polygon(
+    0 0,
+    calc(100% - 20px) 0,
+    100% 50%,
+    calc(100% - 20px) 100%,
+    0 100%
+  );
+
+  @media (max-width: 560px) {
+    position: static;
   }
 `;
 

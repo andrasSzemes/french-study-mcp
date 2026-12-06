@@ -5,6 +5,7 @@ import * as Styled from "./mcp-app.styles.js";
 import type {
   CardSelection,
   HighlightMode,
+  NextBatchLookupResult,
   StudyContext,
   TextSelection,
   TranslationExplanation,
@@ -14,6 +15,8 @@ import type {
 
 const translationPollIntervalMs = 500;
 const translationPollAttempts = 60;
+const nextBatchPollIntervalMs = 500;
+const nextBatchPollAttempts = 60;
 
 function wait(milliseconds: number) {
   return new Promise<void>((resolve) => {
@@ -110,10 +113,13 @@ function StudyWorkspace() {
   const [translationExplanation, setTranslationExplanation] =
     useState<TranslationExplanation | null>(null);
   const [isSubmitting, setIsSubmitting] = useState(false);
+  const [isRequestingNextBatch, setIsRequestingNextBatch] = useState(false);
   const [submissionError, setSubmissionError] = useState<string | null>(null);
+  const [nextBatchError, setNextBatchError] = useState<string | null>(null);
   const workspaceId = useRef(crypto.randomUUID());
   const batchSequence = useRef(1);
   const activeTranslationRequestId = useRef<string | null>(null);
+  const activeNextBatchRequestId = useRef<string | null>(null);
 
   const { app, error } = useApp({
     appInfo: {
@@ -132,10 +138,12 @@ function StudyWorkspace() {
         }
 
         activeTranslationRequestId.current = null;
+        activeNextBatchRequestId.current = null;
         setContexts(structuredContent.contexts);
         setCardSelections([]);
         setTranslationExplanation(null);
         setSubmissionError(null);
+        setNextBatchError(null);
       };
 
       createdApp.onerror = console.error;
@@ -313,8 +321,112 @@ function StudyWorkspace() {
     );
   }
 
+  async function requestNextBatch() {
+    if (!app || contexts.length === 0 || isRequestingNextBatch || isSubmitting) {
+      return;
+    }
+
+    setIsRequestingNextBatch(true);
+    setNextBatchError(null);
+
+    const requestId = crypto.randomUUID();
+    const contextCount = contexts.length;
+    activeNextBatchRequestId.current = requestId;
+
+    const modelContext = [
+      "Continue the French vocabulary exercise with the next batch.",
+      `Generate exactly ${contextCount} new French example contexts, matching the size of the current batch.`,
+      "Preserve the exercise structure established in the chat, including the number of vocabulary items and the number of example sentences per item.",
+      "Treat each context object as one visible card. Preserve the current cards' internal multiline formatting and grouping in the new batch.",
+      "Do not repeat vocabulary items or sentences from the current batch.",
+      "Do not reply with the contexts as ordinary chat prose. Call the French Study MCP show_next_batch tool exactly once with the requestId unchanged and the new contexts.",
+      JSON.stringify(
+        {
+          requestId,
+          previousContextCount: contextCount,
+          currentContexts: contexts,
+        },
+        null,
+        2,
+      ),
+    ].join("\n\n");
+
+    try {
+      await app.updateModelContext({
+        content: [{ type: "text", text: modelContext }],
+      });
+
+      const result = await app.sendMessage({
+        role: "user",
+        content: [{ type: "text", text: "Next batch." }],
+      });
+
+      if (result.isError) {
+        throw new Error("The chat did not accept the next batch request.");
+      }
+
+      const nextContexts = await waitForNextBatch(requestId);
+
+      if (nextContexts.length !== contextCount) {
+        throw new Error(
+          `The next batch returned ${nextContexts.length} contexts instead of ${contextCount}.`,
+        );
+      }
+
+      activeTranslationRequestId.current = null;
+      setContexts(nextContexts);
+      setCardSelections([]);
+      setTranslationExplanation(null);
+      setSubmissionError(null);
+    } catch (caughtError) {
+      setNextBatchError(
+        caughtError instanceof Error
+          ? caughtError.message
+          : "The next batch could not be requested. Please try again.",
+      );
+    } finally {
+      if (activeNextBatchRequestId.current === requestId) {
+        activeNextBatchRequestId.current = null;
+      }
+      setIsRequestingNextBatch(false);
+    }
+  }
+
+  async function waitForNextBatch(requestId: string): Promise<StudyContext[]> {
+    if (!app) {
+      throw new Error("The workspace is not connected to the MCP host.");
+    }
+
+    for (let attempt = 0; attempt < nextBatchPollAttempts; attempt += 1) {
+      if (activeNextBatchRequestId.current !== requestId) {
+        throw new Error("The next batch request was cancelled.");
+      }
+
+      const result = await app.callServerTool({
+        name: "get_next_batch",
+        arguments: { requestId },
+      });
+
+      if (result.isError) {
+        throw new Error("The next batch result could not be retrieved.");
+      }
+
+      const structuredContent = result.structuredContent as
+        | NextBatchLookupResult
+        | undefined;
+
+      if (structuredContent?.status === "ready") {
+        return structuredContent.contexts;
+      }
+
+      await wait(nextBatchPollIntervalMs);
+    }
+
+    throw new Error("The next batch request timed out. Please try again.");
+  }
+
   async function submitCardSelections() {
-    if (!app || cardSelections.length === 0 || isSubmitting) {
+    if (!app || cardSelections.length === 0 || isSubmitting || isRequestingNextBatch) {
       return;
     }
 
@@ -409,10 +521,20 @@ function StudyWorkspace() {
             </Styled.ModeSelector>
           </Styled.ModeChoice>
 
+          {contexts.length > 0 ? (
+            <Styled.NextBatchButton
+              type="button"
+              disabled={isRequestingNextBatch || isSubmitting}
+              onClick={() => void requestNextBatch()}
+            >
+              <span>{isRequestingNextBatch ? "Requesting…" : "Next batch"}</span>
+            </Styled.NextBatchButton>
+          ) : null}
+
           {cardSelections.length > 0 ? (
             <Styled.SubmitButton
               type="button"
-              disabled={isSubmitting}
+              disabled={isSubmitting || isRequestingNextBatch}
               onClick={() => void submitCardSelections()}
             >
               <span>{isSubmitting ? "Sending card batch…" : "Create cards"}</span>
@@ -423,6 +545,12 @@ function StudyWorkspace() {
         {submissionError ? (
           <Styled.SubmissionError role="alert">
             {submissionError}
+          </Styled.SubmissionError>
+        ) : null}
+
+        {nextBatchError ? (
+          <Styled.SubmissionError role="alert">
+            {nextBatchError}
           </Styled.SubmissionError>
         ) : null}
       </Styled.ModeControl>

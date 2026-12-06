@@ -27,17 +27,29 @@ type StoredTranslation = {
   translation: z.infer<typeof translationSchema>;
 };
 
-const translationLifetimeMs = 5 * 60 * 1000;
+type StoredNextBatch = {
+  createdAt: number;
+  contexts: z.infer<typeof contextSchema>[];
+};
+
+const resultLifetimeMs = 5 * 60 * 1000;
 
 function createServer(): McpServer {
   const translationResults = new Map<string, StoredTranslation>();
+  const nextBatchResults = new Map<string, StoredNextBatch>();
 
-  function removeExpiredTranslations() {
-    const expirationTime = Date.now() - translationLifetimeMs;
+  function removeExpiredResults() {
+    const expirationTime = Date.now() - resultLifetimeMs;
 
     for (const [requestId, result] of translationResults) {
       if (result.createdAt < expirationTime) {
         translationResults.delete(requestId);
+      }
+    }
+
+    for (const [requestId, result] of nextBatchResults) {
+      if (result.createdAt < expirationTime) {
+        nextBatchResults.delete(requestId);
       }
     }
   }
@@ -134,7 +146,7 @@ function createServer(): McpServer {
       }),
     },
     async ({ requestId, translation }) => {
-      removeExpiredTranslations();
+      removeExpiredResults();
       translationResults.set(requestId, {
         createdAt: Date.now(),
         translation,
@@ -182,7 +194,7 @@ function createServer(): McpServer {
       },
     },
     async ({ requestId }) => {
-      removeExpiredTranslations();
+      removeExpiredResults();
       const result = translationResults.get(requestId);
 
       if (!result) {
@@ -205,6 +217,90 @@ function createServer(): McpServer {
             id: requestId,
             status: "ready" as const,
           },
+        },
+      };
+    },
+  );
+
+  server.registerTool(
+    "show_next_batch",
+    {
+      title: "Show Next French Study Batch",
+      description:
+        "Submit the next generated French study batch to the active French Study Workspace. Call this tool exactly once after the workspace sends a next batch request to the chat.",
+      inputSchema: z.object({
+        requestId: z.string().min(1),
+        contexts: z.array(contextSchema).min(1),
+      }),
+      outputSchema: z.object({
+        accepted: z.literal(true),
+      }),
+    },
+    async ({ requestId, contexts }) => {
+      removeExpiredResults();
+      nextBatchResults.set(requestId, {
+        createdAt: Date.now(),
+        contexts,
+      });
+
+      return {
+        content: [
+          {
+            type: "text",
+            text: `Stored the next batch with ${contexts.length} French study context(s).`,
+          },
+        ],
+        structuredContent: {
+          accepted: true as const,
+        },
+      };
+    },
+  );
+
+  server.registerTool(
+    "get_next_batch",
+    {
+      title: "Get Next French Study Batch",
+      description:
+        "Retrieve a generated French study batch by request ID for the workspace UI.",
+      inputSchema: z.object({
+        requestId: z.string().min(1),
+      }),
+      outputSchema: z.discriminatedUnion("status", [
+        z.object({
+          status: z.literal("pending"),
+        }),
+        z.object({
+          status: z.literal("ready"),
+          contexts: z.array(contextSchema).min(1),
+        }),
+      ]),
+      _meta: {
+        ui: {
+          visibility: ["app"],
+        },
+      },
+    },
+    async ({ requestId }) => {
+      removeExpiredResults();
+      const result = nextBatchResults.get(requestId);
+
+      if (!result) {
+        return {
+          content: [{ type: "text", text: "The next batch is still pending." }],
+          structuredContent: {
+            status: "pending" as const,
+          },
+        };
+      }
+
+      nextBatchResults.delete(requestId);
+
+      return {
+        content: [{ type: "text", text: "The next batch is ready." }],
+        structuredContent: {
+          status: "ready" as const,
+          contexts: result.contexts,
         },
       };
     },
