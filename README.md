@@ -2,6 +2,8 @@
 
 > **Turn AI-generated French contexts into an interactive study workflow—explore examples, highlight exactly what you want to practise, and send your selections back to the conversation.**
 
+![French Study Workspace with the conversation blurred](docs/images/french-study-workspace-blurred.png)
+
 ## User perspective
 
 Connect the MCP server URL to a compatible chat host. Once connected, the assistant can open an interactive UI next to the conversation where you can:
