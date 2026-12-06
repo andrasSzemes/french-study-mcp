@@ -128,7 +128,7 @@ function StudyWorkspace() {
 
   const { app, error } = useApp({
     appInfo: {
-      name: "French Study Workspace",
+      name: "Vocabulary Study Workspace",
       version: "0.1.0",
     },
     capabilities: {},
@@ -303,9 +303,9 @@ function StudyWorkspace() {
 
     try {
       const modelContext = [
-        "Explain the selected French expression in the learner's language as it is used in the supplied context.",
+        "Explain the selected target-language expression in the learner's language as it is used in the supplied context.",
         "Use one or two short sentences and mention grammar only when it helps understanding.",
-        "Do not reply with the explanation as ordinary chat prose. Call the French Study MCP show_translation tool exactly once with the requestId unchanged, and place the generated explanation in translation.explanation.",
+        "Do not reply with the explanation as ordinary chat prose. Call the Vocabulary Study MCP show_translation tool exactly once with the requestId unchanged, and place the generated explanation in translation.explanation.",
         JSON.stringify(
           {
             requestId,
@@ -409,12 +409,12 @@ function StudyWorkspace() {
     activeNextBatchRequestId.current = requestId;
 
     const modelContext = [
-      "Continue the French vocabulary exercise with the next batch.",
-      `Generate exactly ${contextCount} new French example contexts, matching the size of the current batch.`,
+      "Continue the vocabulary exercise with the next batch.",
+      `Generate exactly ${contextCount} new target-language example contexts, matching the size of the current batch.`,
       "Preserve the exercise structure established in the chat, including the number of vocabulary items and the number of example sentences per item.",
       "Treat each context object as one visible card. Preserve the current cards' internal multiline formatting and grouping in the new batch.",
       "Do not repeat vocabulary items or sentences from the current batch.",
-      "Do not reply with the contexts as ordinary chat prose. Call the French Study MCP show_next_batch tool exactly once with the requestId unchanged and the new contexts.",
+      "Do not reply with the contexts as ordinary chat prose. Call the Vocabulary Study MCP show_next_batch tool exactly once with the requestId unchanged and the new contexts.",
       JSON.stringify(
         {
           requestId,
@@ -520,7 +520,7 @@ function StudyWorkspace() {
       .filter((context) => context.selections.length > 0);
 
     const message = [
-      "Create a separate study card from every highlighted selection in this French study batch.",
+      "Create a separate study card from every highlighted selection in this vocabulary study batch.",
       "Keep each full context with its selections. Treat the batchId as an idempotency key and do not create duplicates if the same batch is received again.",
       JSON.stringify(
         {
@@ -568,7 +568,7 @@ function StudyWorkspace() {
 
   return (
     <Styled.Workspace>
-      <Styled.WorkspaceTitle>French Study Workspace</Styled.WorkspaceTitle>
+      <Styled.WorkspaceTitle>Vocabulary Study Workspace</Styled.WorkspaceTitle>
 
       <Styled.ModeControl>
         <Styled.ModeControlRow>
@@ -637,9 +637,9 @@ function StudyWorkspace() {
       </Styled.ModeControl>
 
       {contexts.length === 0 ? (
-        <Styled.EmptyState>Waiting for French contexts…</Styled.EmptyState>
+        <Styled.EmptyState>Waiting for study contexts…</Styled.EmptyState>
       ) : (
-        <Styled.ContextList aria-label="French study contexts">
+        <Styled.ContextList aria-label="Study contexts">
           {contexts.map((context) => (
             <Styled.ContextCard key={context.id} data-context-id={context.id}>
               <Styled.ContextText onMouseUp={(event) => handleContextMouseUp(context, event)}>

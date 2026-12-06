@@ -8,7 +8,7 @@ import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 
 const distDirectory = dirname(fileURLToPath(import.meta.url));
-const workspaceResourceUri = "ui://french-study/mcp-app.html";
+const workspaceResourceUri = "ui://vocabulary-study/mcp-app.html";
 
 const contextSchema = z.object({
   id: z.string().min(1),
@@ -74,7 +74,7 @@ function createServer(): McpServer {
   }
 
   const server = new McpServer({
-    name: "french-study-mcp",
+    name: "vocabulary-study-mcp",
     version: "0.1.0",
   });
 
@@ -103,15 +103,15 @@ function createServer(): McpServer {
   server.registerTool(
     "ping",
     {
-      title: "Ping French Study MCP",
-      description: "Check whether the French Study MCP server is running.",
+      title: "Ping Vocabulary Study MCP",
+      description: "Check whether the Vocabulary Study MCP server is running.",
       inputSchema: z.object({}),
     },
     async () => ({
       content: [
         {
           type: "text",
-          text: "French Study MCP is running.",
+          text: "Vocabulary Study MCP is running.",
         },
       ],
     }),
@@ -121,8 +121,8 @@ function createServer(): McpServer {
     server,
     "open_study_workspace",
     {
-      title: "Open French Study Workspace",
-      description: "Open French study contexts in an interactive workspace.",
+      title: "Open Vocabulary Study Workspace",
+      description: "Open target-language study contexts in an interactive workspace.",
       inputSchema: z.object({
         contexts: z.array(contextSchema).min(1),
       }),
@@ -154,7 +154,7 @@ function createServer(): McpServer {
         content: [
           {
             type: "text",
-            text: `Opened French Study Workspace ${workspaceId} with ${contexts.length} context(s). When the user asks in chat to change this open workspace, call update_study_workspace with this workspaceId instead of opening a new workspace.`,
+            text: `Opened Vocabulary Study Workspace ${workspaceId} with ${contexts.length} context(s). When the user asks in chat to change this open workspace, call update_study_workspace with this workspaceId instead of opening a new workspace.`,
           },
         ],
         structuredContent: {
@@ -170,9 +170,9 @@ function createServer(): McpServer {
   server.registerTool(
     "update_study_workspace",
     {
-      title: "Update French Study Workspace",
+      title: "Update Vocabulary Study Workspace",
       description:
-        "Update an already open French Study Workspace in place. Use this instead of open_study_workspace when the user asks in chat to change, replace, resize, or regenerate the content shown in an existing workspace. Use the workspaceId returned by the most recent open_study_workspace call.",
+        "Update an already open Vocabulary Study Workspace in place. Use this instead of open_study_workspace when the user asks in chat to change, replace, resize, or regenerate the content shown in an existing workspace. Use the workspaceId returned by the most recent open_study_workspace call.",
       inputSchema: z.object({
         workspaceId: z.string().min(1),
         contexts: z.array(contextSchema).min(1),
@@ -231,9 +231,9 @@ function createServer(): McpServer {
   server.registerTool(
     "get_workspace_update",
     {
-      title: "Get French Study Workspace Update",
+      title: "Get Vocabulary Study Workspace Update",
       description:
-        "Check for a newer version of an open French Study Workspace for the workspace UI.",
+        "Check for a newer version of an open Vocabulary Study Workspace for the workspace UI.",
       inputSchema: z.object({
         workspaceId: z.string().min(1),
         afterRevision: z.number().int().nonnegative(),
@@ -295,9 +295,9 @@ function createServer(): McpServer {
   server.registerTool(
     "show_translation",
     {
-      title: "Show French Translation",
+      title: "Show Translation",
       description:
-        "Submit a generated explanation for a selected French expression. Call this tool exactly once after the French Study Workspace sends a translation request to the chat.",
+        "Submit a generated explanation for a selected target-language expression. Call this tool exactly once after the Vocabulary Study Workspace sends a translation request to the chat.",
       inputSchema: z.object({
         requestId: z.string().min(1),
         translation: translationSchema,
@@ -330,9 +330,9 @@ function createServer(): McpServer {
   server.registerTool(
     "get_translation",
     {
-      title: "Get French Translation",
+      title: "Get Translation",
       description:
-        "Retrieve a generated French explanation by request ID for the workspace UI.",
+        "Retrieve a generated target-language explanation by request ID for the workspace UI.",
       inputSchema: z.object({
         requestId: z.string().min(1),
       }),
@@ -386,9 +386,9 @@ function createServer(): McpServer {
   server.registerTool(
     "show_next_batch",
     {
-      title: "Show Next French Study Batch",
+      title: "Show Next Vocabulary Study Batch",
       description:
-        "Submit the next generated French study batch to the active French Study Workspace. Call this tool exactly once after the workspace sends a next batch request to the chat.",
+        "Submit the next generated target-language study batch to the active Vocabulary Study Workspace. Call this tool exactly once after the workspace sends a next batch request to the chat.",
       inputSchema: z.object({
         requestId: z.string().min(1),
         contexts: z.array(contextSchema).min(1),
@@ -408,7 +408,7 @@ function createServer(): McpServer {
         content: [
           {
             type: "text",
-            text: `Stored the next batch with ${contexts.length} French study context(s).`,
+            text: `Stored the next batch with ${contexts.length} target-language study context(s).`,
           },
         ],
         structuredContent: {
@@ -421,9 +421,9 @@ function createServer(): McpServer {
   server.registerTool(
     "get_next_batch",
     {
-      title: "Get Next French Study Batch",
+      title: "Get Next Vocabulary Study Batch",
       description:
-        "Retrieve a generated French study batch by request ID for the workspace UI.",
+        "Retrieve a generated target-language study batch by request ID for the workspace UI.",
       inputSchema: z.object({
         requestId: z.string().min(1),
       }),
@@ -473,4 +473,4 @@ function createServer(): McpServer {
 void serveStdio(createServer);
 
 // MCP uses stdout for protocol messages, so application logs must go to stderr.
-console.error("French Study MCP server is running on stdio.");
+console.error("Vocabulary Study MCP server is running on stdio.");

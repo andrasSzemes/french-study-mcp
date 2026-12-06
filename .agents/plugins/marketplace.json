@@ -1,11 +1,11 @@
 {
-  "name": "french-study-local",
+  "name": "vocabulary-study-local",
   "interface": {
-    "displayName": "French Study Local"
+    "displayName": "Vocabulary Study Local"
   },
   "plugins": [
     {
-      "name": "french-study",
+      "name": "vocabulary-study",
       "source": {
         "source": "local",
         "path": "./"
