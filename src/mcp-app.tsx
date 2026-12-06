@@ -1,6 +1,15 @@
-import { StrictMode, useState, type CSSProperties, type MouseEvent as ReactMouseEvent, type ReactNode } from "react";
+import { StrictMode, useState, type MouseEvent as ReactMouseEvent, type ReactNode } from "react";
 import { createRoot } from "react-dom/client";
 import { useApp } from "@modelcontextprotocol/ext-apps/react";
+import {
+  ContextCard,
+  ContextList,
+  ContextText,
+  Highlight,
+  ModeButton,
+  ModeSelector,
+  Workspace,
+} from "./mcp-app.styles.js";
 
 interface StudyContext {
   id: string;
@@ -17,20 +26,11 @@ interface CardSelection {
 
 type HighlightMode = "translate" | "card";
 
-function getModeButtonStyle(isActive: boolean): CSSProperties {
-  return {
-    padding: "8px 14px",
-    border: "1px solid",
-    borderColor: isActive ? "#2563eb" : "#d1d5db",
-    borderRadius: "8px",
-    backgroundColor: isActive ? "#2563eb" : "#ffffff",
-    color: isActive ? "#ffffff" : "#111827",
-    fontWeight: 600,
-    cursor: "pointer",
-  };
-}
-
-function renderHighlightedText(text: string, selections: CardSelection[]): ReactNode[] {
+function renderHighlightedText(
+  text: string,
+  selections: CardSelection[],
+  onRemoveSelection: (selectionId: string) => void,
+): ReactNode[] {
   const orderedSelections = [...selections].sort((first, second) => first.start - second.start);
 
   const parts: ReactNode[] = [];
@@ -40,16 +40,22 @@ function renderHighlightedText(text: string, selections: CardSelection[]): React
     parts.push(text.slice(cursor, selection.start));
 
     parts.push(
-      <mark
+      <Highlight
         key={selection.id}
-        style={{
-          backgroundColor: "#fde68a",
-          borderRadius: "4px",
-          padding: "0 2px",
+        role="button"
+        tabIndex={0}
+        title="Remove this card selection"
+        aria-label={`Remove "${selection.text}" from card selections`}
+        onClick={() => onRemoveSelection(selection.id)}
+        onKeyDown={(event) => {
+          if (event.key === "Enter" || event.key === " ") {
+            event.preventDefault();
+            onRemoveSelection(selection.id);
+          }
         }}
       >
         {text.slice(selection.start, selection.end)}
-      </mark>,
+      </Highlight>,
     );
 
     cursor = selection.end;
@@ -142,6 +148,12 @@ function StudyWorkspace() {
     browserSelection.removeAllRanges();
   }
 
+  function removeCardSelection(selectionId: string) {
+    setCardSelections((currentSelections) =>
+      currentSelections.filter((selection) => selection.id !== selectionId),
+    );
+  }
+
   if (error) {
     return <p>Could not connect to the MCP host: {error.message}</p>;
   }
@@ -151,73 +163,47 @@ function StudyWorkspace() {
   }
 
   return (
-    <main
-      style={{
-        fontFamily: "system-ui, sans-serif",
-        padding: "24px",
-      }}
-    >
+    <Workspace>
       <h1>French Study Workspace</h1>
 
-      <div
-        role="group"
-        aria-label="Highlight mode"
-        style={{
-          display: "flex",
-          gap: "8px",
-          marginBottom: "20px",
-        }}
-      >
-        <button
+      <ModeSelector role="group" aria-label="Highlight mode">
+        <ModeButton
           type="button"
+          $active={highlightMode === "translate"}
           aria-pressed={highlightMode === "translate"}
           onClick={() => setHighlightMode("translate")}
-          style={getModeButtonStyle(highlightMode === "translate")}
         >
           Translate
-        </button>
+        </ModeButton>
 
-        <button
+        <ModeButton
           type="button"
+          $active={highlightMode === "card"}
           aria-pressed={highlightMode === "card"}
           onClick={() => setHighlightMode("card")}
-          style={getModeButtonStyle(highlightMode === "card")}
         >
           Card creation
-        </button>
-      </div>
+        </ModeButton>
+      </ModeSelector>
 
       {contexts.length === 0 ? (
         <p>Waiting for French contexts…</p>
       ) : (
-        <section
-          aria-label="French study contexts"
-          style={{
-            display: "grid",
-            gap: "12px",
-          }}
-        >
+        <ContextList aria-label="French study contexts">
           {contexts.map((context) => (
-            <article
-              key={context.id}
-              data-context-id={context.id}
-              style={{
-                border: "1px solid #d1d5db",
-                borderRadius: "12px",
-                padding: "16px",
-              }}
-            >
-              <p style={{ margin: 0 }} onMouseUp={(event) => handleContextMouseUp(context, event)}>
+            <ContextCard key={context.id} data-context-id={context.id}>
+              <ContextText onMouseUp={(event) => handleContextMouseUp(context, event)}>
                 {renderHighlightedText(
                   context.text,
                   cardSelections.filter((selection) => selection.contextId === context.id),
+                  removeCardSelection,
                 )}
-              </p>
-            </article>
+              </ContextText>
+            </ContextCard>
           ))}
-        </section>
+        </ContextList>
       )}
-    </main>
+    </Workspace>
   );
 }
 
