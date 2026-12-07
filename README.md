@@ -63,9 +63,29 @@ npm run build
 
 ### Test the server with MCP Inspector
 
-Start MCP Inspector from the repository root and let it launch the compiled server:
+Start the development workflow from the repository root:
 
 ```bash
+npm run inspector
+```
+
+This command creates an initial production build, watches both the server and
+the React UI for changes, and then launches MCP Inspector against the compiled
+server. Under the hood, Inspector runs `node --watch dist/index.js`, so server
+changes are rebuilt and restarted automatically. UI changes rebuild
+`dist/mcp-app.html`; reopen the app tool in Inspector to load the latest UI.
+The development script chooses free local ports automatically, so it can run
+beside another Inspector instance.
+
+In Inspector, select **Open Demo Vocabulary Study Workspace** to open the app
+immediately with built-in sample contexts. This development-only app requires
+no JSON input and is not registered by the normal production server.
+
+For a one-off run without file watching, build first and launch Inspector
+directly:
+
+```bash
+npm run build
 npx @modelcontextprotocol/inspector node dist/index.js
 ```
 
