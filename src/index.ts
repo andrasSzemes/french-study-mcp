@@ -6,6 +6,7 @@ import { readFile } from "node:fs/promises";
 import { randomUUID } from "node:crypto";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
+import { serverConfig } from "./config.js";
 
 const distDirectory = dirname(fileURLToPath(import.meta.url));
 const workspaceResourceUri = "ui://vocabulary-study/mcp-app.html";
@@ -31,9 +32,20 @@ type StoredTranslation = {
   translation: z.infer<typeof translationSchema>;
 };
 
+type NextBatchResult =
+  | {
+      status: "ready";
+      revision: number;
+      contexts: z.infer<typeof contextSchema>[];
+    }
+  | {
+      status: "error";
+      message: string;
+    };
+
 type StoredNextBatch = {
   createdAt: number;
-  contexts: z.infer<typeof contextSchema>[];
+  result: NextBatchResult;
 };
 
 type FocusedContextResult =
@@ -59,9 +71,6 @@ type StoredWorkspace = {
   contexts: z.infer<typeof contextSchema>[];
 };
 
-const resultLifetimeMs = 5 * 60 * 1000;
-const workspaceLifetimeMs = 2 * 60 * 60 * 1000;
-
 function createServer(): McpServer {
   const translationResults = new Map<string, StoredTranslation>();
   const nextBatchResults = new Map<string, StoredNextBatch>();
@@ -69,7 +78,8 @@ function createServer(): McpServer {
   const workspaces = new Map<string, StoredWorkspace>();
 
   function removeExpiredResults() {
-    const expirationTime = Date.now() - resultLifetimeMs;
+    const expirationTime =
+      Date.now() - serverConfig.retention.resultLifetimeMs;
 
     for (const [requestId, result] of translationResults) {
       if (result.createdAt < expirationTime) {
@@ -91,7 +101,8 @@ function createServer(): McpServer {
   }
 
   function removeExpiredWorkspaces() {
-    const expirationTime = Date.now() - workspaceLifetimeMs;
+    const expirationTime =
+      Date.now() - serverConfig.retention.workspaceLifetimeMs;
 
     for (const [workspaceId, workspace] of workspaces) {
       if (workspace.lastAccessedAt < expirationTime) {
@@ -634,17 +645,83 @@ function createServer(): McpServer {
         "Submit the next generated target-language study batch to the active Vocabulary Study Workspace. Call this tool exactly once after the workspace sends a next batch request to the chat.",
       inputSchema: z.object({
         requestId: z.string().min(1),
+        workspaceId: z.string().min(1),
         contexts: z.array(contextSchema).min(1),
       }),
-      outputSchema: z.object({
-        accepted: z.literal(true),
-      }),
+      outputSchema: z.discriminatedUnion("status", [
+        z.object({
+          status: z.literal("accepted"),
+          revision: z.number().int().positive(),
+        }),
+        z.object({
+          status: z.literal("error"),
+          message: z.string().min(1),
+        }),
+      ]),
     },
-    async ({ requestId, contexts }) => {
+    async ({ requestId, workspaceId, contexts }) => {
       removeExpiredResults();
+      removeExpiredWorkspaces();
+
+      const existingResult = nextBatchResults.get(requestId)?.result;
+
+      if (existingResult?.status === "ready") {
+        return {
+          content: [{ type: "text", text: "The next batch was already stored." }],
+          structuredContent: {
+            status: "accepted" as const,
+            revision: existingResult.revision,
+          },
+        };
+      }
+
+      if (existingResult?.status === "error") {
+        return {
+          content: [{ type: "text", text: existingResult.message }],
+          structuredContent: {
+            status: "error" as const,
+            message: existingResult.message,
+          },
+        };
+      }
+
+      const workspace = workspaces.get(workspaceId);
+
+      if (!workspace) {
+        const message = "The requested workspace is no longer available.";
+
+        nextBatchResults.set(requestId, {
+          createdAt: Date.now(),
+          result: {
+            status: "error",
+            message,
+          },
+        });
+
+        return {
+          content: [{ type: "text", text: message }],
+          structuredContent: {
+            status: "error" as const,
+            message,
+          },
+        };
+      }
+
+      const revision = workspace.revision + 1;
+
+      workspaces.set(workspaceId, {
+        lastAccessedAt: Date.now(),
+        revision,
+        contexts,
+      });
+
       nextBatchResults.set(requestId, {
         createdAt: Date.now(),
-        contexts,
+        result: {
+          status: "ready",
+          revision,
+          contexts,
+        },
       });
 
       return {
@@ -655,7 +732,8 @@ function createServer(): McpServer {
           },
         ],
         structuredContent: {
-          accepted: true as const,
+          status: "accepted" as const,
+          revision,
         },
       };
     },
@@ -676,7 +754,12 @@ function createServer(): McpServer {
         }),
         z.object({
           status: z.literal("ready"),
+          revision: z.number().int().positive(),
           contexts: z.array(contextSchema).min(1),
+        }),
+        z.object({
+          status: z.literal("error"),
+          message: z.string().min(1),
         }),
       ]),
       _meta: {
@@ -698,13 +781,22 @@ function createServer(): McpServer {
         };
       }
 
-      nextBatchResults.delete(requestId);
+      if (result.result.status === "error") {
+        return {
+          content: [{ type: "text", text: result.result.message }],
+          structuredContent: {
+            status: "error" as const,
+            message: result.result.message,
+          },
+        };
+      }
 
       return {
         content: [{ type: "text", text: "The next batch is ready." }],
         structuredContent: {
           status: "ready" as const,
-          contexts: result.contexts,
+          revision: result.result.revision,
+          contexts: result.result.contexts,
         },
       };
     },

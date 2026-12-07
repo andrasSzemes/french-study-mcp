@@ -72,7 +72,12 @@ export type NextBatchLookupResult =
     }
   | {
       status: "ready";
+      revision: number;
       contexts: StudyContext[];
+    }
+  | {
+      status: "error";
+      message: string;
     };
 
 export type FocusedContextLookupResult =
