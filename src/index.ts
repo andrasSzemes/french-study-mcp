@@ -7,6 +7,7 @@ import { randomUUID } from "node:crypto";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { serverConfig } from "./config.js";
+import { demoContexts } from "./demo-contexts.js";
 
 const distDirectory = dirname(fileURLToPath(import.meta.url));
 const workspaceResourceUri = "ui://vocabulary-study/mcp-app.html";
@@ -25,6 +26,13 @@ const translationSchema = z.object({
   start: z.number().int().nonnegative(),
   end: z.number().int().positive(),
   explanation: z.string().min(1),
+});
+
+const workspaceOutputSchema = z.object({
+  type: z.literal("workspace"),
+  workspaceId: z.string().min(1),
+  revision: z.number().int().positive(),
+  contexts: z.array(contextSchema),
 });
 
 type StoredTranslation = {
@@ -111,6 +119,34 @@ function createServer(): McpServer {
     }
   }
 
+  function openWorkspace(contexts: z.infer<typeof contextSchema>[]) {
+    removeExpiredWorkspaces();
+
+    const workspaceId = randomUUID();
+    const revision = 1;
+
+    workspaces.set(workspaceId, {
+      lastAccessedAt: Date.now(),
+      revision,
+      contexts,
+    });
+
+    return {
+      content: [
+        {
+          type: "text" as const,
+          text: `Opened Vocabulary Study Workspace ${workspaceId} with ${contexts.length} context(s). When the user asks in chat to change this open workspace, call update_study_workspace with this workspaceId instead of opening a new workspace.`,
+        },
+      ],
+      structuredContent: {
+        type: "workspace" as const,
+        workspaceId,
+        revision,
+        contexts,
+      },
+    };
+  }
+
   const server = new McpServer({
     name: "vocabulary-study-mcp",
     version: "0.1.0",
@@ -164,46 +200,35 @@ function createServer(): McpServer {
       inputSchema: z.object({
         contexts: z.array(contextSchema).min(1),
       }),
-      outputSchema: z.object({
-        type: z.literal("workspace"),
-        workspaceId: z.string().min(1),
-        revision: z.number().int().positive(),
-        contexts: z.array(contextSchema),
-      }),
+      outputSchema: workspaceOutputSchema,
       _meta: {
         ui: {
           resourceUri: workspaceResourceUri,
         },
       },
     },
-    async ({ contexts }) => {
-      removeExpiredWorkspaces();
-
-      const workspaceId = randomUUID();
-      const revision = 1;
-
-      workspaces.set(workspaceId, {
-        lastAccessedAt: Date.now(),
-        revision,
-        contexts,
-      });
-
-      return {
-        content: [
-          {
-            type: "text",
-            text: `Opened Vocabulary Study Workspace ${workspaceId} with ${contexts.length} context(s). When the user asks in chat to change this open workspace, call update_study_workspace with this workspaceId instead of opening a new workspace.`,
-          },
-        ],
-        structuredContent: {
-          type: "workspace" as const,
-          workspaceId,
-          revision,
-          contexts,
-        },
-      };
-    },
+    async ({ contexts }) => openWorkspace(contexts),
   );
+
+  if (process.env.VOCABULARY_STUDY_ENABLE_DEMO === "1") {
+    registerAppTool(
+      server,
+      "open_demo_workspace",
+      {
+        title: "Open Demo Vocabulary Study Workspace",
+        description:
+          "Open the Vocabulary Study Workspace with built-in development examples.",
+        inputSchema: z.object({}),
+        outputSchema: workspaceOutputSchema,
+        _meta: {
+          ui: {
+            resourceUri: workspaceResourceUri,
+          },
+        },
+      },
+      async () => openWorkspace(demoContexts),
+    );
+  }
 
   server.registerTool(
     "update_study_workspace",
