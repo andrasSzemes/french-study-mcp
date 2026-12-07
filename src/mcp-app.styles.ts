@@ -313,10 +313,8 @@ export const ModeControlRow = styled.div`
   width: 100%;
 
   @media (max-width: 560px) {
-    display: flex;
-    flex-direction: column;
-    align-items: center;
-    gap: 12px;
+    grid-template-columns: minmax(0, 0.8fr) minmax(0, 2.4fr) minmax(0, 0.8fr);
+    column-gap: 4px;
   }
 `;
 
@@ -324,10 +322,12 @@ export const ModeChoice = styled.div`
   grid-column: 2;
   grid-row: 1;
   display: grid;
+  min-width: 0;
+  max-width: 100%;
   justify-items: center;
   gap: 7px;
 
-  @media (max-width: 420px) {
+  @media (max-width: 560px) {
     width: 100%;
   }
 `;
@@ -338,10 +338,13 @@ export const ModeLabel = styled.span`
   font-weight: 600;
   letter-spacing: 0.04em;
   line-height: 1;
+  white-space: nowrap;
 `;
 
 export const ModeSelector = styled.div`
   display: flex;
+  min-width: 0;
+  max-width: 100%;
   width: fit-content;
   padding: 4px;
   gap: 4px;
@@ -349,12 +352,15 @@ export const ModeSelector = styled.div`
   border-radius: 999px;
   background-color: var(--study-surface-hover);
 
-  @media (max-width: 420px) {
+  @media (max-width: 560px) {
     width: 100%;
+    padding: 3px;
+    gap: 2px;
   }
 `;
 
 export const ModeButton = styled.button<{ $active: boolean }>`
+  min-width: 0;
   padding: 9px 16px;
   border: 0;
   border-radius: 999px;
@@ -366,6 +372,9 @@ export const ModeButton = styled.button<{ $active: boolean }>`
   font-size: 0.925rem;
   font-weight: 600;
   line-height: 1.25;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
   cursor: pointer;
   transition:
     background-color 140ms ease,
@@ -384,8 +393,9 @@ export const ModeButton = styled.button<{ $active: boolean }>`
     outline-offset: 2px;
   }
 
-  @media (max-width: 420px) {
-    flex: 1;
+  @media (max-width: 560px) {
+    flex: 1 1 0;
+    padding: 9px 8px;
   }
 `;
 
@@ -446,6 +456,8 @@ export const Highlight = styled.mark`
 
 const ArrowButton = styled.button`
   display: inline-flex;
+  min-width: 0;
+  max-width: 100%;
   align-items: center;
   justify-content: center;
   min-height: 43px;
@@ -477,9 +489,12 @@ const ArrowButton = styled.button`
     cursor: not-allowed;
   }
 
-  @media (max-width: 420px) {
-    width: 100%;
-    white-space: normal;
+  span {
+    display: block;
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
   }
 `;
 
@@ -498,7 +513,8 @@ export const NextBatchButton = styled(ArrowButton)`
   );
 
   @media (max-width: 560px) {
-    align-self: center;
+    width: 100%;
+    padding: 9px 22px 9px 8px;
   }
 `;
 
@@ -517,7 +533,8 @@ export const SubmitButton = styled(ArrowButton)`
   );
 
   @media (max-width: 560px) {
-    align-self: center;
+    width: 100%;
+    padding: 9px 22px 9px 8px;
   }
 `;
 
