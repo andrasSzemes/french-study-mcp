@@ -7,6 +7,7 @@ import {
 import { createRoot } from "react-dom/client";
 import { useApp, useHostStyles } from "@modelcontextprotocol/ext-apps/react";
 import { HighlightedText } from "./components/highlighted-text.js";
+import { WorkspaceInfoDialog } from "./components/workspace-info-dialog.js";
 import { useForegroundOperationLock } from "./hooks/use-foreground-operation-lock.js";
 import { useWorkspaceState } from "./hooks/use-workspace-state.js";
 import * as Styled from "./mcp-app.styles.js";
@@ -25,6 +26,7 @@ import { readTextSelection } from "./utils/text-selection.js";
 function StudyWorkspace() {
   const [highlightMode, setHighlightMode] =
     useState<HighlightMode>("translate");
+  const [isInfoDialogOpen, setIsInfoDialogOpen] = useState(false);
   const { state, dispatch } = useWorkspaceState();
   const foregroundOperationLock = useForegroundOperationLock();
 
@@ -138,7 +140,24 @@ function StudyWorkspace() {
 
   return (
     <Styled.Workspace>
-      <Styled.WorkspaceTitle>Vocabulary Study Workspace</Styled.WorkspaceTitle>
+      <Styled.WorkspaceHeader>
+        <Styled.WorkspaceTitle>
+          Vocabulary Study Workspace
+        </Styled.WorkspaceTitle>
+
+        <Styled.InfoButton
+          type="button"
+          aria-label="About this workspace"
+          aria-haspopup="dialog"
+          aria-expanded={isInfoDialogOpen}
+          onClick={() => setIsInfoDialogOpen(true)}
+        >
+          <svg aria-hidden="true" viewBox="0 0 24 24">
+            <circle cx="12" cy="12" r="9" />
+            <path d="M12 10.75v6M12 7.25h.01" />
+          </svg>
+        </Styled.InfoButton>
+      </Styled.WorkspaceHeader>
 
       <Styled.ModeControl>
         <Styled.ModeControlRow>
@@ -290,6 +309,11 @@ function StudyWorkspace() {
           ))}
         </Styled.ContextList>
       )}
+
+      <WorkspaceInfoDialog
+        open={isInfoDialogOpen}
+        onClose={() => setIsInfoDialogOpen(false)}
+      />
     </Styled.Workspace>
   );
 }

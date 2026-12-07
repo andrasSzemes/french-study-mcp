@@ -88,8 +88,208 @@ export const Workspace = styled.main`
   }
 `;
 
-export const WorkspaceTitle = styled.h1`
+export const WorkspaceHeader = styled.header`
+  position: relative;
+  flex: none;
   margin: 0 0 24px;
+`;
+
+export const InfoButton = styled.button`
+  position: absolute;
+  top: 50%;
+  right: 0;
+  z-index: 20;
+  display: grid;
+  width: 36px;
+  height: 36px;
+  padding: 0;
+  place-items: center;
+  border: 1px solid var(--study-border);
+  border-radius: 999px;
+  background-color: var(--study-surface);
+  color: var(--study-text-secondary);
+  box-shadow: var(--study-shadow);
+  cursor: pointer;
+  transform: translateY(-50%);
+  transition:
+    background-color 140ms ease,
+    color 140ms ease,
+    transform 140ms ease;
+
+  svg {
+    width: 20px;
+    height: 20px;
+    fill: none;
+    stroke: currentColor;
+    stroke-linecap: round;
+    stroke-linejoin: round;
+    stroke-width: 1.8;
+  }
+
+  &:hover {
+    background-color: var(--study-surface-hover);
+    color: var(--study-text);
+    transform: translateY(calc(-50% - 1px));
+  }
+
+  &:focus-visible {
+    outline: 2px solid var(--study-accent-focus);
+    outline-offset: 2px;
+  }
+
+`;
+
+export const InfoDialogBackdrop = styled.div`
+  position: fixed;
+  z-index: 100;
+  inset: 0;
+  display: grid;
+  padding: 24px;
+  place-items: center;
+  background-color: rgb(0 0 0 / 0.54);
+  backdrop-filter: blur(3px);
+
+  @media (max-width: 540px) {
+    padding: 12px;
+  }
+`;
+
+export const InfoDialog = styled.section`
+  display: flex;
+  flex-direction: column;
+  width: min(100%, 620px);
+  max-height: min(760px, calc(100vh - 48px));
+  overflow: hidden;
+  border: 1px solid var(--study-border);
+  border-radius: 20px;
+  background-color: var(--study-background);
+  color: var(--study-text);
+  box-shadow: 0 22px 65px rgb(0 0 0 / 0.28);
+
+  @media (max-width: 540px) {
+    max-height: calc(100vh - 24px);
+    border-radius: 16px;
+  }
+`;
+
+export const InfoDialogHeader = styled.header`
+  display: flex;
+  flex: none;
+  align-items: center;
+  justify-content: space-between;
+  gap: 16px;
+  padding: 20px 22px 16px;
+  border-bottom: 1px solid var(--study-border);
+`;
+
+export const InfoDialogTitle = styled.h2`
+  margin: 0;
+  font-size: 1.25rem;
+  font-weight: 650;
+  letter-spacing: -0.02em;
+`;
+
+export const InfoDialogCloseButton = styled.button`
+  display: grid;
+  flex: none;
+  width: 32px;
+  height: 32px;
+  padding: 0;
+  place-items: center;
+  border: 0;
+  border-radius: 999px;
+  background-color: transparent;
+  color: var(--study-text-secondary);
+  cursor: pointer;
+
+  svg {
+    width: 20px;
+    height: 20px;
+    fill: none;
+    stroke: currentColor;
+    stroke-linecap: round;
+    stroke-width: 1.8;
+  }
+
+  &:hover {
+    background-color: var(--study-surface-hover);
+    color: var(--study-text);
+  }
+
+  &:focus-visible {
+    outline: 2px solid var(--study-accent-focus);
+    outline-offset: 2px;
+  }
+`;
+
+export const InfoDialogContent = styled.div`
+  min-height: 0;
+  padding: 20px 22px 24px;
+  overflow-y: auto;
+`;
+
+export const InfoDialogIntro = styled.p`
+  margin: 0;
+  line-height: 1.55;
+`;
+
+export const InfoTip = styled.p`
+  margin: 16px 0 22px;
+  padding: 12px 14px;
+  border: 1px solid var(--study-info-border);
+  border-radius: 12px;
+  background-color: var(--study-info-background);
+  color: var(--study-info-text);
+  font-style: italic;
+  line-height: 1.5;
+`;
+
+export const InfoLink = styled.a`
+  color: var(--study-accent-focus);
+  font-weight: 650;
+  text-underline-offset: 2px;
+
+  &:hover {
+    color: var(--study-accent-hover);
+  }
+
+  &:focus-visible {
+    border-radius: 2px;
+    outline: 2px solid var(--study-accent-focus);
+    outline-offset: 2px;
+  }
+`;
+
+export const InfoSectionTitle = styled.h3`
+  margin: 0 0 12px;
+  font-size: 1rem;
+  font-weight: 650;
+`;
+
+export const InfoSteps = styled.ol`
+  display: grid;
+  gap: 14px;
+  margin: 0;
+  padding-left: 1.35rem;
+
+  li {
+    padding-left: 4px;
+    line-height: 1.55;
+  }
+
+  strong {
+    font-weight: 650;
+  }
+
+  em {
+    display: block;
+    margin-top: 6px;
+    color: var(--study-text-secondary);
+  }
+`;
+
+export const WorkspaceTitle = styled.h1`
+  margin: 0;
   color: var(--study-text);
   font-size: clamp(1.65rem, 4vw, 2.15rem);
   font-weight: 650;
