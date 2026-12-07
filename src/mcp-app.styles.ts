@@ -106,9 +106,10 @@ export const ModeControl = styled.div`
 `;
 
 export const ModeControlRow = styled.div`
-  position: relative;
   display: grid;
-  place-items: center;
+  grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr);
+  align-items: end;
+  column-gap: 12px;
   width: 100%;
 
   @media (max-width: 560px) {
@@ -120,6 +121,8 @@ export const ModeControlRow = styled.div`
 `;
 
 export const ModeChoice = styled.div`
+  grid-column: 2;
+  grid-row: 1;
   display: grid;
   justify-items: center;
   gap: 7px;
@@ -281,9 +284,9 @@ const ArrowButton = styled.button`
 `;
 
 export const NextBatchButton = styled(ArrowButton)`
-  position: absolute;
-  right: calc(50% + 140px);
-  bottom: 0;
+  grid-column: 1;
+  grid-row: 1;
+  justify-self: end;
   padding: 9px 28px 9px 14px;
   border-radius: 999px 0 0 999px;
   clip-path: polygon(
@@ -295,14 +298,14 @@ export const NextBatchButton = styled(ArrowButton)`
   );
 
   @media (max-width: 560px) {
-    position: static;
+    align-self: center;
   }
 `;
 
 export const SubmitButton = styled(ArrowButton)`
-  position: absolute;
-  bottom: 0;
-  left: calc(50% + 140px);
+  grid-column: 3;
+  grid-row: 1;
+  justify-self: start;
   padding: 9px 28px 9px 14px;
   border-radius: 999px 0 0 999px;
   clip-path: polygon(
@@ -314,7 +317,7 @@ export const SubmitButton = styled(ArrowButton)`
   );
 
   @media (max-width: 560px) {
-    position: static;
+    align-self: center;
   }
 `;
 
@@ -341,5 +344,22 @@ export const TranslationTerm = styled.strong`
 export const TranslationMessage = styled.p`
   margin: 0;
   color: inherit;
+  line-height: 1.45;
+`;
+
+export const FocusedContextPlaceholder = styled(ContextCard)`
+  border-style: dashed;
+  background-color: var(--study-info-background);
+  color: var(--study-info-text);
+`;
+
+export const FocusedContextTerm = styled.strong`
+  display: block;
+  margin-bottom: 8px;
+`;
+
+export const FocusedContextMessage = styled.p`
+  margin: 0;
+  color: var(--study-text-secondary);
   line-height: 1.45;
 `;

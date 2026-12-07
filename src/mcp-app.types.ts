@@ -1,6 +1,9 @@
 export interface StudyContext {
   id: string;
   text: string;
+  origin?: "batch" | "focus";
+  parentContextId?: string;
+  focusRequestId?: string;
 }
 
 export interface TextSelection {
@@ -12,6 +15,7 @@ export interface TextSelection {
 export interface CardSelection extends TextSelection {
   id: string;
   contextId: string;
+  contextText: string;
 }
 
 export type TranslationStatus = "loading" | "ready" | "error";
@@ -19,8 +23,18 @@ export type TranslationStatus = "loading" | "ready" | "error";
 export interface TranslationExplanation extends TextSelection {
   id: string;
   contextId: string;
+  contextText?: string;
   status: TranslationStatus;
   explanation?: string;
+}
+
+export type FocusedContextStatus = "loading" | "error";
+
+export interface FocusedContextRequest extends TextSelection {
+  id: string;
+  sourceContextId: string;
+  status: FocusedContextStatus;
+  error?: string;
 }
 
 export interface WorkspaceToolResult {
@@ -61,4 +75,19 @@ export type NextBatchLookupResult =
       contexts: StudyContext[];
     };
 
-export type HighlightMode = "translate" | "card";
+export type FocusedContextLookupResult =
+  | {
+      status: "pending";
+    }
+  | {
+      status: "ready";
+      revision: number;
+      insertedContextId: string;
+      contexts: StudyContext[];
+    }
+  | {
+      status: "error";
+      message: string;
+    };
+
+export type HighlightMode = "translate" | "context" | "card";

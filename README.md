@@ -9,14 +9,15 @@
 Connect the MCP server URL to a compatible chat host. Once connected, the assistant can open an interactive UI next to the conversation where you can:
 
 - view words and contexts in the language you are studying;
-- switch between two highlighting modes;
+- switch between three highlighting modes;
 - review, edit, or remove your highlights;
 - return selected parts to the conversation as structured data.
 
 ### Highlighting modes
 
 - **Translate:** highlight a word or expression to ask the chat for an explanation. The returned explanation appears in a bubble attached to the highlighted text.
-- **Card creation:** collect every expression you want to turn into a separate card. Nothing is submitted while you are highlighting. When the selection is complete, press **Create cards based on the highlighted contexts** to send the entire batch to the chat. After a successful handoff, the workspace is cleared to prevent accidental duplicate submissions.
+- **New context:** highlight an expression to generate a new context directly below the source card. The generated card uses the selected expression as its first line and makes the expression strongly recoverable from the surrounding situation when hidden. Focused contexts do not increase the size of the next batch.
+- **Select for cards:** collect every expression you want to turn into a separate card. Nothing is submitted while you are highlighting. When the selection is complete, press **Create cards** to send the entire batch to the chat. After a successful handoff, the workspace is cleared to prevent accidental duplicate submissions.
 
 The chat can already handle this workflow entirely through written messages. The UI makes a repeated task faster and more comfortable by turning common interactions into visible selections and clicks.
 
@@ -31,6 +32,7 @@ The MCP server is a small, focused communication layer. Its primary entry point 
 - receiving structured words and contexts from the chat;
 - serving the React interface;
 - sending translation requests to the chat and displaying the returned explanations;
+- inserting focused contexts generated from selected expressions;
 - collecting card highlights locally until the learner submits them;
 - returning the submitted card batch to the chat as structured data.
 

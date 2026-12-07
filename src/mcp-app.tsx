@@ -1,9 +1,11 @@
-import { StrictMode, useEffect, useRef, useState, type MouseEvent as ReactMouseEvent, type ReactNode } from "react";
+import { Fragment, StrictMode, useEffect, useRef, useState, type MouseEvent as ReactMouseEvent, type ReactNode } from "react";
 import { createRoot } from "react-dom/client";
 import { useApp, useHostStyles } from "@modelcontextprotocol/ext-apps/react";
 import * as Styled from "./mcp-app.styles.js";
 import type {
   CardSelection,
+  FocusedContextLookupResult,
+  FocusedContextRequest,
   HighlightMode,
   NextBatchLookupResult,
   StudyContext,
@@ -18,6 +20,8 @@ const translationPollIntervalMs = 500;
 const translationPollAttempts = 60;
 const nextBatchPollIntervalMs = 500;
 const nextBatchPollAttempts = 60;
+const focusedContextPollIntervalMs = 500;
+const focusedContextPollAttempts = 60;
 const workspaceUpdatePollIntervalMs = 1000;
 
 function wait(milliseconds: number) {
@@ -114,6 +118,8 @@ function StudyWorkspace() {
   const [cardSelections, setCardSelections] = useState<CardSelection[]>([]);
   const [translationExplanation, setTranslationExplanation] =
     useState<TranslationExplanation | null>(null);
+  const [focusedContextRequest, setFocusedContextRequest] =
+    useState<FocusedContextRequest | null>(null);
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [isRequestingNextBatch, setIsRequestingNextBatch] = useState(false);
   const [submissionError, setSubmissionError] = useState<string | null>(null);
@@ -122,9 +128,66 @@ function StudyWorkspace() {
   const [workspaceUpdateError, setWorkspaceUpdateError] = useState<string | null>(null);
   const cardBatchWorkspaceId = useRef(crypto.randomUUID());
   const workspaceRevision = useRef(0);
+  const contextsRef = useRef<StudyContext[]>([]);
   const batchSequence = useRef(1);
   const activeTranslationRequestId = useRef<string | null>(null);
   const activeNextBatchRequestId = useRef<string | null>(null);
+  const activeFocusedContextRequestId = useRef<string | null>(null);
+  const isRequestingFocusedContext = focusedContextRequest?.status === "loading";
+
+  function replaceWorkspaceContexts(
+    nextContexts: StudyContext[],
+    preserveContextState: boolean,
+  ) {
+    contextsRef.current = nextContexts;
+    setContexts(nextContexts);
+
+    if (!preserveContextState) {
+      setCardSelections([]);
+      setTranslationExplanation(null);
+      return;
+    }
+
+    const contextsById = new Map(
+      nextContexts.map((context) => [context.id, context]),
+    );
+
+    setCardSelections((currentSelections) =>
+      currentSelections.filter((selection) => {
+        const context = contextsById.get(selection.contextId);
+
+        return (
+          context?.text === selection.contextText &&
+          context.text.slice(selection.start, selection.end) === selection.text
+        );
+      }),
+    );
+
+    setTranslationExplanation((currentExplanation) => {
+      if (!currentExplanation) {
+        return null;
+      }
+
+      const context = contextsById.get(currentExplanation.contextId);
+
+      return context &&
+        context.text === currentExplanation.contextText &&
+        context.text.slice(currentExplanation.start, currentExplanation.end) ===
+          currentExplanation.text
+        ? currentExplanation
+        : null;
+    });
+
+    const activeRequestId = activeFocusedContextRequestId.current;
+
+    if (
+      activeRequestId &&
+      nextContexts.some((context) => context.focusRequestId === activeRequestId)
+    ) {
+      activeFocusedContextRequestId.current = null;
+      setFocusedContextRequest(null);
+    }
+  }
 
   const { app, error } = useApp({
     appInfo: {
@@ -144,11 +207,11 @@ function StudyWorkspace() {
 
         activeTranslationRequestId.current = null;
         activeNextBatchRequestId.current = null;
+        activeFocusedContextRequestId.current = null;
         workspaceRevision.current = structuredContent.revision;
         setActiveWorkspaceId(structuredContent.workspaceId);
-        setContexts(structuredContent.contexts);
-        setCardSelections([]);
-        setTranslationExplanation(null);
+        replaceWorkspaceContexts(structuredContent.contexts, false);
+        setFocusedContextRequest(null);
         setSubmissionError(null);
         setNextBatchError(null);
         setWorkspaceUpdateError(null);
@@ -205,10 +268,7 @@ function StudyWorkspace() {
           }
 
           workspaceRevision.current = structuredContent.revision;
-          activeTranslationRequestId.current = null;
-          setContexts(structuredContent.contexts);
-          setCardSelections([]);
-          setTranslationExplanation(null);
+          replaceWorkspaceContexts(structuredContent.contexts, true);
           setSubmissionError(null);
           setNextBatchError(null);
           setWorkspaceUpdateError(null);
@@ -239,6 +299,11 @@ function StudyWorkspace() {
       return;
     }
 
+    if (highlightMode === "context") {
+      void requestFocusedContext(context, textSelection);
+      return;
+    }
+
     const { text, start, end } = textSelection;
     const id = `${context.id}:${start}:${end}`;
 
@@ -258,6 +323,7 @@ function StudyWorkspace() {
         {
           id,
           contextId: context.id,
+          contextText: context.text,
           text,
           start,
           end,
@@ -292,6 +358,7 @@ function StudyWorkspace() {
     const pendingExplanation: TranslationExplanation = {
       id: requestId,
       contextId: context.id,
+      contextText: context.text,
       text,
       start,
       end,
@@ -379,7 +446,14 @@ function StudyWorkspace() {
 
       if (structuredContent?.status === "ready") {
         if (activeTranslationRequestId.current === requestId) {
-          setTranslationExplanation(structuredContent.translation);
+          setTranslationExplanation((currentExplanation) =>
+            currentExplanation?.id === requestId && currentExplanation.contextText
+              ? {
+                  ...structuredContent.translation,
+                  contextText: currentExplanation.contextText,
+                }
+              : currentExplanation,
+          );
         }
         return;
       }
@@ -390,6 +464,134 @@ function StudyWorkspace() {
     throw new Error("The translation request timed out. Please try again.");
   }
 
+  async function requestFocusedContext(
+    context: StudyContext,
+    textSelection: TextSelection,
+  ) {
+    if (
+      !app ||
+      !activeWorkspaceId ||
+      isRequestingFocusedContext ||
+      isSubmitting ||
+      isRequestingNextBatch
+    ) {
+      return;
+    }
+
+    const { text, start, end } = textSelection;
+    const requestId = crypto.randomUUID();
+
+    activeFocusedContextRequestId.current = requestId;
+    setFocusedContextRequest({
+      id: requestId,
+      sourceContextId: context.id,
+      text,
+      start,
+      end,
+      status: "loading",
+    });
+
+    const modelContext = [
+      "Generate exactly one new target-language study context focused on the selected expression.",
+      "The first line must be the selected text exactly and unchanged. After a blank line, write either two or three natural connected sentences or a short dialogue in the target language.",
+      "Use the selected text exactly once in the body. Make the surrounding situation specific enough that the selected text is strongly recoverable when hidden, without writing a definition or translation.",
+      "Use a different situation from the source context.",
+      "Do not reply with the context as ordinary chat prose. Call the Vocabulary Study MCP add_focused_context tool exactly once with requestId, workspaceId, sourceContextId, and selectedText unchanged, and place the complete generated card text in contextText.",
+      JSON.stringify(
+        {
+          requestId,
+          workspaceId: activeWorkspaceId,
+          sourceContextId: context.id,
+          selectedText: text,
+          selection: {
+            start,
+            end,
+          },
+          sourceContext: context.text,
+          currentContexts: contexts,
+        },
+        null,
+        2,
+      ),
+    ].join("\n\n");
+
+    try {
+      await app.updateModelContext({
+        content: [{ type: "text", text: modelContext }],
+      });
+
+      const result = await app.sendMessage({
+        role: "user",
+        content: [{ type: "text", text: `Create a focused context for “${text}”.` }],
+      });
+
+      if (result.isError) {
+        throw new Error("The chat did not accept the focused-context request.");
+      }
+
+      await waitForFocusedContextResult(requestId);
+    } catch (caughtError) {
+      if (activeFocusedContextRequestId.current === requestId) {
+        activeFocusedContextRequestId.current = null;
+      }
+
+      setFocusedContextRequest((currentRequest) =>
+        currentRequest?.id === requestId
+          ? {
+              ...currentRequest,
+              status: "error",
+              error:
+                caughtError instanceof Error
+                  ? caughtError.message
+                  : "The focused context could not be generated.",
+            }
+          : currentRequest,
+      );
+    }
+  }
+
+  async function waitForFocusedContextResult(requestId: string) {
+    if (!app) {
+      throw new Error("The workspace is not connected to the MCP host.");
+    }
+
+    for (let attempt = 0; attempt < focusedContextPollAttempts; attempt += 1) {
+      if (activeFocusedContextRequestId.current !== requestId) {
+        return;
+      }
+
+      const result = await app.callServerTool({
+        name: "get_focused_context_result",
+        arguments: { requestId },
+      });
+
+      if (result.isError) {
+        throw new Error("The focused-context result could not be retrieved.");
+      }
+
+      const structuredContent = result.structuredContent as
+        | FocusedContextLookupResult
+        | undefined;
+
+      if (structuredContent?.status === "error") {
+        throw new Error(structuredContent.message);
+      }
+
+      if (structuredContent?.status === "ready") {
+        workspaceRevision.current = structuredContent.revision;
+        replaceWorkspaceContexts(structuredContent.contexts, true);
+        activeFocusedContextRequestId.current = null;
+        setFocusedContextRequest(null);
+        setWorkspaceUpdateError(null);
+        return;
+      }
+
+      await wait(focusedContextPollIntervalMs);
+    }
+
+    throw new Error("The focused-context request timed out. Please try again.");
+  }
+
   function removeCardSelection(selectionId: string) {
     setCardSelections((currentSelections) =>
       currentSelections.filter((selection) => selection.id !== selectionId),
@@ -397,7 +599,13 @@ function StudyWorkspace() {
   }
 
   async function requestNextBatch() {
-    if (!app || contexts.length === 0 || isRequestingNextBatch || isSubmitting) {
+    if (
+      !app ||
+      contexts.length === 0 ||
+      isRequestingNextBatch ||
+      isRequestingFocusedContext ||
+      isSubmitting
+    ) {
       return;
     }
 
@@ -405,7 +613,8 @@ function StudyWorkspace() {
     setNextBatchError(null);
 
     const requestId = crypto.randomUUID();
-    const contextCount = contexts.length;
+    const baseContexts = contexts.filter((context) => context.origin !== "focus");
+    const contextCount = baseContexts.length;
     activeNextBatchRequestId.current = requestId;
 
     const modelContext = [
@@ -419,7 +628,7 @@ function StudyWorkspace() {
         {
           requestId,
           previousContextCount: contextCount,
-          currentContexts: contexts,
+          currentContexts: baseContexts,
         },
         null,
         2,
@@ -449,9 +658,7 @@ function StudyWorkspace() {
       }
 
       activeTranslationRequestId.current = null;
-      setContexts(nextContexts);
-      setCardSelections([]);
-      setTranslationExplanation(null);
+      replaceWorkspaceContexts(nextContexts, false);
       setSubmissionError(null);
     } catch (caughtError) {
       setNextBatchError(
@@ -501,7 +708,13 @@ function StudyWorkspace() {
   }
 
   async function submitCardSelections() {
-    if (!app || cardSelections.length === 0 || isSubmitting || isRequestingNextBatch) {
+    if (
+      !app ||
+      cardSelections.length === 0 ||
+      isSubmitting ||
+      isRequestingNextBatch ||
+      isRequestingFocusedContext
+    ) {
       return;
     }
 
@@ -522,6 +735,7 @@ function StudyWorkspace() {
     const message = [
       "Create a separate study card from every highlighted selection in this vocabulary study batch.",
       "Keep each full context with its selections. Treat the batchId as an idempotency key and do not create duplicates if the same batch is received again.",
+      "If a context begins with a standalone expression label followed by a blank line, treat that first line as workspace-only guidance and omit it from the created study card.",
       JSON.stringify(
         {
           batchId,
@@ -544,9 +758,7 @@ function StudyWorkspace() {
 
       batchSequence.current += 1;
       activeTranslationRequestId.current = null;
-      setCardSelections([]);
-      setTranslationExplanation(null);
-      setContexts([]);
+      replaceWorkspaceContexts([], false);
     } catch (caughtError) {
       setSubmissionError(
         caughtError instanceof Error
@@ -587,6 +799,15 @@ function StudyWorkspace() {
 
               <Styled.ModeButton
                 type="button"
+                $active={highlightMode === "context"}
+                aria-pressed={highlightMode === "context"}
+                onClick={() => setHighlightMode("context")}
+              >
+                New context
+              </Styled.ModeButton>
+
+              <Styled.ModeButton
+                type="button"
                 $active={highlightMode === "card"}
                 aria-pressed={highlightMode === "card"}
                 onClick={() => setHighlightMode("card")}
@@ -599,7 +820,7 @@ function StudyWorkspace() {
           {contexts.length > 0 ? (
             <Styled.NextBatchButton
               type="button"
-              disabled={isRequestingNextBatch || isSubmitting}
+              disabled={isRequestingNextBatch || isRequestingFocusedContext || isSubmitting}
               onClick={() => void requestNextBatch()}
             >
               <span>{isRequestingNextBatch ? "Requesting…" : "Next batch"}</span>
@@ -609,7 +830,7 @@ function StudyWorkspace() {
           {cardSelections.length > 0 ? (
             <Styled.SubmitButton
               type="button"
-              disabled={isSubmitting || isRequestingNextBatch}
+              disabled={isSubmitting || isRequestingNextBatch || isRequestingFocusedContext}
               onClick={() => void submitCardSelections()}
             >
               <span>{isSubmitting ? "Sending card batch…" : "Create cards"}</span>
@@ -641,28 +862,45 @@ function StudyWorkspace() {
       ) : (
         <Styled.ContextList aria-label="Study contexts">
           {contexts.map((context) => (
-            <Styled.ContextCard key={context.id} data-context-id={context.id}>
-              <Styled.ContextText onMouseUp={(event) => handleContextMouseUp(context, event)}>
-                {renderHighlightedText(
-                  context.text,
-                  cardSelections.filter((selection) => selection.contextId === context.id),
-                  removeCardSelection,
-                )}
-              </Styled.ContextText>
+            <Fragment key={context.id}>
+              <Styled.ContextCard data-context-id={context.id}>
+                <Styled.ContextText onMouseUp={(event) => handleContextMouseUp(context, event)}>
+                  {renderHighlightedText(
+                    context.text,
+                    cardSelections.filter((selection) => selection.contextId === context.id),
+                    removeCardSelection,
+                  )}
+                </Styled.ContextText>
 
-              {translationExplanation?.contextId === context.id ? (
-                <Styled.TranslationBubble key={translationExplanation.id}>
-                  <Styled.TranslationTerm>
-                    {translationExplanation.text}
-                  </Styled.TranslationTerm>
-                  <Styled.TranslationMessage>
-                    {translationExplanation.status === "loading"
-                      ? "Generating an explanation…"
-                      : translationExplanation.explanation}
-                  </Styled.TranslationMessage>
-                </Styled.TranslationBubble>
+                {translationExplanation?.contextId === context.id ? (
+                  <Styled.TranslationBubble key={translationExplanation.id}>
+                    <Styled.TranslationTerm>
+                      {translationExplanation.text}
+                    </Styled.TranslationTerm>
+                    <Styled.TranslationMessage>
+                      {translationExplanation.status === "loading"
+                        ? "Generating an explanation…"
+                        : translationExplanation.explanation}
+                    </Styled.TranslationMessage>
+                  </Styled.TranslationBubble>
+                ) : null}
+              </Styled.ContextCard>
+
+              {focusedContextRequest?.sourceContextId === context.id ? (
+                <Styled.FocusedContextPlaceholder
+                  role={focusedContextRequest.status === "error" ? "alert" : "status"}
+                >
+                  <Styled.FocusedContextTerm>
+                    {focusedContextRequest.text}
+                  </Styled.FocusedContextTerm>
+                  <Styled.FocusedContextMessage>
+                    {focusedContextRequest.status === "loading"
+                      ? "Generating a focused context…"
+                      : focusedContextRequest.error}
+                  </Styled.FocusedContextMessage>
+                </Styled.FocusedContextPlaceholder>
               ) : null}
-            </Styled.ContextCard>
+            </Fragment>
           ))}
         </Styled.ContextList>
       )}

@@ -13,6 +13,9 @@ const workspaceResourceUri = "ui://vocabulary-study/mcp-app.html";
 const contextSchema = z.object({
   id: z.string().min(1),
   text: z.string().min(1),
+  origin: z.enum(["batch", "focus"]).optional(),
+  parentContextId: z.string().min(1).optional(),
+  focusRequestId: z.string().min(1).optional(),
 });
 
 const translationSchema = z.object({
@@ -33,6 +36,23 @@ type StoredNextBatch = {
   contexts: z.infer<typeof contextSchema>[];
 };
 
+type FocusedContextResult =
+  | {
+      status: "ready";
+      revision: number;
+      insertedContextId: string;
+      contexts: z.infer<typeof contextSchema>[];
+    }
+  | {
+      status: "error";
+      message: string;
+    };
+
+type StoredFocusedContext = {
+  createdAt: number;
+  result: FocusedContextResult;
+};
+
 type StoredWorkspace = {
   lastAccessedAt: number;
   revision: number;
@@ -45,6 +65,7 @@ const workspaceLifetimeMs = 2 * 60 * 60 * 1000;
 function createServer(): McpServer {
   const translationResults = new Map<string, StoredTranslation>();
   const nextBatchResults = new Map<string, StoredNextBatch>();
+  const focusedContextResults = new Map<string, StoredFocusedContext>();
   const workspaces = new Map<string, StoredWorkspace>();
 
   function removeExpiredResults() {
@@ -59,6 +80,12 @@ function createServer(): McpServer {
     for (const [requestId, result] of nextBatchResults) {
       if (result.createdAt < expirationTime) {
         nextBatchResults.delete(requestId);
+      }
+    }
+
+    for (const [requestId, result] of focusedContextResults) {
+      if (result.createdAt < expirationTime) {
+        focusedContextResults.delete(requestId);
       }
     }
   }
@@ -378,6 +405,222 @@ function createServer(): McpServer {
             id: requestId,
             status: "ready" as const,
           },
+        },
+      };
+    },
+  );
+
+  server.registerTool(
+    "add_focused_context",
+    {
+      title: "Add Focused Context",
+      description:
+        "Insert one generated target-language context directly after the source context in the active Vocabulary Study Workspace. Call this tool exactly once after the workspace requests a focused context.",
+      inputSchema: z.object({
+        requestId: z.string().min(1),
+        workspaceId: z.string().min(1),
+        sourceContextId: z.string().min(1),
+        selectedText: z.string().trim().min(1),
+        contextText: z.string().trim().min(1),
+      }),
+      outputSchema: z.discriminatedUnion("status", [
+        z.object({
+          status: z.literal("added"),
+          revision: z.number().int().positive(),
+          insertedContextId: z.string().min(1),
+        }),
+        z.object({
+          status: z.literal("error"),
+          message: z.string().min(1),
+        }),
+      ]),
+    },
+    async ({ requestId, workspaceId, sourceContextId, selectedText, contextText }) => {
+      removeExpiredResults();
+      removeExpiredWorkspaces();
+
+      const existingResult = focusedContextResults.get(requestId)?.result;
+
+      if (existingResult?.status === "ready") {
+        return {
+          content: [{ type: "text", text: "The focused context was already added." }],
+          structuredContent: {
+            status: "added" as const,
+            revision: existingResult.revision,
+            insertedContextId: existingResult.insertedContextId,
+          },
+        };
+      }
+
+      if (existingResult?.status === "error") {
+        return {
+          content: [{ type: "text", text: existingResult.message }],
+          structuredContent: {
+            status: "error" as const,
+            message: existingResult.message,
+          },
+        };
+      }
+
+      const workspace = workspaces.get(workspaceId);
+      const sourceIndex = workspace?.contexts.findIndex(
+        (context) => context.id === sourceContextId,
+      ) ?? -1;
+
+      let validationError: string | null = null;
+
+      if (!workspace) {
+        validationError = "The requested workspace is no longer available.";
+      } else if (sourceIndex < 0) {
+        validationError = "The source context is no longer available.";
+      } else {
+        const [titleLine = "", ...remainingLines] = contextText.split(/\r?\n/);
+        const body = remainingLines.join("\n");
+        const bodyOccurrences = body.split(selectedText).length - 1;
+
+        if (titleLine.trim() !== selectedText) {
+          validationError = "The focused context must use the selected text as its first line.";
+        } else if (bodyOccurrences !== 1) {
+          validationError = "The focused context body must contain the selected text exactly once.";
+        }
+      }
+
+      if (validationError || !workspace) {
+        const message = validationError ?? "The focused context could not be added.";
+
+        focusedContextResults.set(requestId, {
+          createdAt: Date.now(),
+          result: {
+            status: "error",
+            message,
+          },
+        });
+
+        return {
+          content: [{ type: "text", text: message }],
+          structuredContent: {
+            status: "error" as const,
+            message,
+          },
+        };
+      }
+
+      let insertionIndex = sourceIndex + 1;
+
+      while (
+        insertionIndex < workspace.contexts.length &&
+        workspace.contexts[insertionIndex]?.origin === "focus" &&
+        workspace.contexts[insertionIndex]?.parentContextId === sourceContextId
+      ) {
+        insertionIndex += 1;
+      }
+
+      const insertedContextId = randomUUID();
+      const focusedContext = {
+        id: insertedContextId,
+        text: contextText,
+        origin: "focus" as const,
+        parentContextId: sourceContextId,
+        focusRequestId: requestId,
+      };
+      const contexts = [
+        ...workspace.contexts.slice(0, insertionIndex),
+        focusedContext,
+        ...workspace.contexts.slice(insertionIndex),
+      ];
+      const revision = workspace.revision + 1;
+
+      workspaces.set(workspaceId, {
+        lastAccessedAt: Date.now(),
+        revision,
+        contexts,
+      });
+
+      focusedContextResults.set(requestId, {
+        createdAt: Date.now(),
+        result: {
+          status: "ready",
+          revision,
+          insertedContextId,
+          contexts,
+        },
+      });
+
+      return {
+        content: [
+          {
+            type: "text",
+            text: `Added a focused context for "${selectedText}".`,
+          },
+        ],
+        structuredContent: {
+          status: "added" as const,
+          revision,
+          insertedContextId,
+        },
+      };
+    },
+  );
+
+  server.registerTool(
+    "get_focused_context_result",
+    {
+      title: "Get Focused Context Result",
+      description: "Retrieve the result of a focused-context request for the workspace UI.",
+      inputSchema: z.object({
+        requestId: z.string().min(1),
+      }),
+      outputSchema: z.discriminatedUnion("status", [
+        z.object({
+          status: z.literal("pending"),
+        }),
+        z.object({
+          status: z.literal("ready"),
+          revision: z.number().int().positive(),
+          insertedContextId: z.string().min(1),
+          contexts: z.array(contextSchema).min(1),
+        }),
+        z.object({
+          status: z.literal("error"),
+          message: z.string().min(1),
+        }),
+      ]),
+      _meta: {
+        ui: {
+          visibility: ["app"],
+        },
+      },
+    },
+    async ({ requestId }) => {
+      removeExpiredResults();
+      const result = focusedContextResults.get(requestId)?.result;
+
+      if (!result) {
+        return {
+          content: [{ type: "text", text: "The focused context is still pending." }],
+          structuredContent: {
+            status: "pending" as const,
+          },
+        };
+      }
+
+      if (result.status === "error") {
+        return {
+          content: [{ type: "text", text: result.message }],
+          structuredContent: {
+            status: "error" as const,
+            message: result.message,
+          },
+        };
+      }
+
+      return {
+        content: [{ type: "text", text: "The focused context is ready." }],
+        structuredContent: {
+          status: "ready" as const,
+          revision: result.revision,
+          insertedContextId: result.insertedContextId,
+          contexts: result.contexts,
         },
       };
     },
